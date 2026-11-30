@@ -253,3 +253,10 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **Sessions** (`serveur.js`) : purge périodique (10 min, `unref`) des jetons expirés — avant, un jeton jamais re-présenté restait en mémoire indéfiniment.
 - **Journal d'audit RGPD** (évaluation du rapport validée) : nouvelle table `audit_log(id, horodatage, poste, methode, route)` + index sur l'horodatage. Un middleware trace chaque écriture **réussie** (< 400) sur `/api` : poste émetteur = `req.socket.remoteAddress`, horodatage, méthode, route — **jamais le corps ni la query string** (pas de données personnelles). Lecture admin : `GET /api/audit?limite=` (garde session). La purge RGPD vide `audit_log`, puis y consigne l’opération de purge elle-même (preuve d’effacement).
 - Tests : m0 +3 vérifs (20 tables, `/api/audit` 401 sans session, trace POST connexion avec poste 127.0.0.1) ; m1b +3 vérifs (amount abc/-5 → 400, 2.5 → 201) ; m4 +1 vérif (audit_log vidé par la purge). Version 1.5.24.
+
+## v1.5.25 — nettoyage (audit nov. 2026, axe 4 + hygiène) : code mort retiré, manifest.json, lockfile
+- **Code mort supprimé** : `public/mec.js` (287 lignes, client MEC navigateur — inclus dans aucune page depuis la migration serveur, `ADWMec` non référencé) et `applyMirror` (`adw-client.js`, stub sans aucun appel). Bump cache `adw-client.js?v=4` dans les 14 pages.
+- **`public/manifest.json` créé** — référencé par 13 pages (`<link rel="manifest">`) mais absent du dépôt → 404 confirmé en audit ; icônes existantes (`assets/icons/icon-192/512.png`), `theme_color` #0F3D5C (charte).
+- **Lockfile resynchronisé** (`npm install --package-lock-only`) : champ `version` 1.4.2 → 1.5.25 (écart d'hygiène constaté en audit).
+- Conservé volontairement : `POST /api/listes-attente/migrer` (utilisé par les tests), `tools/audit-mec-api.cjs` (outil documenté), `eslint.config.mjs` (décision à prendre : installer eslint en devDep + CI, ou supprimer la config).
+- Test m0 : +1 vérif (`GET /manifest.json` → 200 JSON avec icônes). Version 1.5.25.

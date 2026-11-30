@@ -49,6 +49,11 @@ try {
     const nonLivree = await fetchApi('/api/quelquechose');
     verifie('endpoint non livré → 501', nonLivree.status === 501);
 
+    // audit nov. 2026 (v1.5.25) : manifest.json existe (référencé par 13 pages, 404 avant)
+    const manifest = await fetch('http://127.0.0.1:32123/manifest.json');
+    const manifestBody = await manifest.json();
+    verifie('GET /manifest.json → 200 JSON avec icônes', manifest.status === 200 && manifest.headers.get('content-type').includes('json') && Array.isArray(manifestBody.icons) && manifestBody.icons.length >= 2, { status: manifest.status, icons: manifestBody.icons && manifestBody.icons.length });
+
     // audit nov. 2026 (v1.5.23) : en-têtes de sécurité sur toutes les réponses
     const brute = await fetch('http://127.0.0.1:32123/api/sante');
     const h = brute.headers;

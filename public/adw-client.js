@@ -204,7 +204,6 @@
             return PUT('/api/bookings/' + encodeURIComponent(bookingId) + '/traitement', corps);
         },
         traitementAutomatiqueBookings: function () { return POST('/api/bookings/traitement-automatique'); },
-        applyMirror: function () { return GET('/api/sante').then(function () { return []; }); },
 
         // ---- Suggestions ----
         addSuggestion: function (message, page, author) {

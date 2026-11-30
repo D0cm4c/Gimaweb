@@ -510,3 +510,10 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - **Règles** : tout montant utilisateur = `Number.isFinite && >= 0` sinon 400 ; le journal d'audit ne trace QUE poste/horodatage/méthode/route (jamais le body) et n'enregistre que les écritures réussies ; `GET /api/audit` est derrière la garde admin ; la purge RGPD vide `audit_log` puis trace la purge elle-même (preuve d’effacement).
 - Reste ouvert : code mort + `manifest.json` (8), lockfile (9).
 - Version **1.5.24**.
+
+## 🧹 v1.5.25 — nettoyage audit (nov. 2026) : code mort, manifest.json, lockfile
+
+- **À LIRE PAR LES AUTRES SESSIONS** : supprime `public/mec.js`, retouche `public/adw-client.js` (applyMirror supprimé), ajoute `public/manifest.json`, bump `adw-client.js?v=4` (14 pages), `package-lock.json` resynchronisé, `tests/m0.js`, `tests/m7-dom.js` (version), `package.json`, `CHANGELOG.md`, ce fichier. Branche `vibe/nettoyage-1f14c4`.
+- **Règles** : aucun fichier `public/*.js` non inclus dans une page ; aucune méthode `ADWDatabase` sans appel ; tout asset référencé par une page doit exister (manifest.json : c'était un 404).
+- Décision en suspens (à trancher) : `eslint.config.mjs` existe mais eslint n'est ni installé ni en CI — installer en devDep + étape CI, ou supprimer la config.
+- Audit terminé : points 1-9 traités (PR #62-#67). Version **1.5.25**.
