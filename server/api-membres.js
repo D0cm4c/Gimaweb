@@ -69,12 +69,16 @@ export const creerApiMembres = (db, { sessionValide = () => false, notifier = ()
         FROM members m WHERE m.id = ?`;
 
     api.get('/membres', (req, res) => {
+        // audit nov. 2026 (perf) : print_balance en LEFT JOIN agrégé + idx_prints_member_paid
+        // (avant : sous-requête corrélée = SCAN prints x chaque membre, liste = 157 ms @2000)
         const membres = db.prepare(
             `SELECT m.*,
              (SELECT COUNT(*) FROM visits v WHERE v.member_id = m.id) AS visit_count,
              (SELECT COUNT(*) FROM visits v WHERE v.member_id = m.id AND v.visit_date = ?) AS visited_today,
-             (SELECT COALESCE(SUM(amount), 0) FROM prints p WHERE p.member_id = m.id AND paid = 0) AS print_balance
+             COALESCE(ps.solde, 0) AS print_balance
              FROM members m
+             LEFT JOIN (SELECT member_id, SUM(amount) AS solde FROM prints WHERE paid = 0 GROUP BY member_id) ps
+                   ON ps.member_id = m.id
              ORDER BY lower(m.last_name), lower(m.first_name)`
         ).all(aujourdhui());
         res.json(membres);

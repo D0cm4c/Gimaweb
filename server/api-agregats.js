@@ -52,12 +52,16 @@ export const creerApiAgregats = (db) => {
         // Impressions dues : total, débiteurs, top 3 par dernière impression
         const impTotal = un('SELECT COALESCE(SUM(amount), 0) v FROM prints WHERE paid = 0');
         const impCompte = un('SELECT COUNT(DISTINCT member_id) v FROM prints WHERE paid = 0');
+        // audit nov. 2026 (perf) : JOIN agrégé + idx_prints_member_paid — avant, 3 sous-requêtes
+        // corrélées par membre faisaient un SCAN complet de prints x chaque membre (flot = 338 ms @2000)
         const impTop = db.prepare(
             `SELECT m.id, m.first_name, m.last_name, m.member_no,
-             COALESCE((SELECT SUM(amount) FROM prints p WHERE p.member_id = m.id AND paid = 0), 0) AS balance,
-             (SELECT MAX(print_date) FROM prints p WHERE p.member_id = m.id AND paid = 0) AS last_print
+             ps.solde AS balance,
+             ps.last_print AS last_print
              FROM members m
-             WHERE (SELECT SUM(amount) FROM prints p WHERE p.member_id = m.id AND paid = 0) > 0
+             JOIN (SELECT member_id, SUM(amount) AS solde, MAX(print_date) AS last_print
+                   FROM prints WHERE paid = 0 GROUP BY member_id) ps ON ps.member_id = m.id
+             WHERE ps.solde > 0
              ORDER BY last_print DESC, balance DESC LIMIT 3`
         ).all();
 

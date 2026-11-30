@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS members (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_members_no ON members(member_no);
 CREATE INDEX IF NOT EXISTS idx_members_enddate ON members(end_date);        -- alertes d'expiration (audit oct. 2026)
+CREATE INDEX IF NOT EXISTS idx_members_email_lower ON members(LOWER(email)); -- matching bookings par email (audit nov. 2026, perf)
 
 CREATE TABLE IF NOT EXISTS visits (
     id TEXT PRIMARY KEY,
@@ -46,6 +47,8 @@ CREATE TABLE IF NOT EXISTS prints (
     created_at TEXT DEFAULT (datetime('now')),
     FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
 );
+
+CREATE INDEX IF NOT EXISTS idx_prints_member_paid ON prints(member_id, paid); -- solde d'impressions par membre sans scan de table (audit nov. 2026, perf)
 
 CREATE TABLE IF NOT EXISTS formations (
     id TEXT PRIMARY KEY,

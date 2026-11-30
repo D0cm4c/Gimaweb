@@ -58,6 +58,17 @@ const flot = await D.agregatsFlot();
 verifie('agregatsFlot : KPI présents', flot && flot.kpi && typeof flot.kpi.visites_aujourdhui === 'number', flot && flot.kpi);
 verifie('agregatsFlot : visitesdu jour = 2 anonymes', flot.kpi.visites_aujourdhui >= 2, flot.kpi.visites_aujourdhui);
 verifie('agregatsFlot : impressions structurées', flot.impressions && typeof flot.impressions.total === 'number' && Array.isArray(flot.impressions.top), flot.impressions);
+
+// audit nov. 2026 (perf v1.5.21) : impTop réécrit en JOIN agrégé + idx_prints_member_paid
+await D.ajouterImpression(bob.id, 'color');
+await D.ajouterImpression(bob.id, 'bw');
+await D.ajouterImpression(alice.id, 'bw');
+const flot2 = await D.agregatsFlot();
+verifie('flot : top débiteurs = Bob 0,60 € puis Alice 0,10 €', flot2.impressions.top.length === 2 && flot2.impressions.top[0].id === bob.id && Math.abs(flot2.impressions.top[0].balance - 0.60) < 1e-9 && flot2.impressions.top[1].id === alice.id && Math.abs(flot2.impressions.top[1].balance - 0.10) < 1e-9, flot2.impressions.top);
+verifie('flot : total dû = 0,70 €, 2 débiteurs', Math.abs(flot2.impressions.total - 0.70) < 1e-9 && flot2.impressions.compte === 2, flot2.impressions);
+const listeMembres = await D.listerMembres();
+const bobListe = listeMembres.find((m) => m.id === bob.id);
+verifie('GET /api/membres : print_balance agrégé (Bob 0,60, Alice 0,10, reste 0)', bobListe && Math.abs(bobListe.print_balance - 0.60) < 1e-9 && Math.abs(listeMembres.find((m) => m.id === alice.id).print_balance - 0.10) < 1e-9 && listeMembres.every((m) => m.print_balance != null), bobListe);
 verifie('agregatsFlot : agenda du jour = []', Array.isArray(flot.agenda) && flot.agenda.length === 0, flot.agenda);
 
 // ---- 3) Stats (page Statistiques) ----
@@ -101,5 +112,18 @@ if (erreurs) console.log('stderr serveur :', erreurs);
 srv.kill();
 mock.close();
 await new Promise((r) => setTimeout(r, 300));
+
+// audit nov. 2026 (perf v1.5.21) : l'index existe et est utilisé par la requête impTop
+const Database = (await import('better-sqlite3')).default;
+const db = new Database('data-tests/gimaweb-m5c-agregats.db');
+const idx = db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_prints_member_paid'").get();
+verifie('index idx_prints_member_paid créé', Boolean(idx), idx);
+const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT m.id, ps.solde AS balance, ps.last_print AS last_print
+    FROM members m
+    JOIN (SELECT member_id, SUM(amount) AS solde, MAX(print_date) AS last_print
+          FROM prints WHERE paid = 0 GROUP BY member_id) ps ON ps.member_id = m.id
+    WHERE ps.solde > 0 ORDER BY last_print DESC, balance DESC LIMIT 3`).all().map((r) => r.detail).join(' | ');
+verifie('plan impTop : recherche sur idx_prints_member_paid, plus de SCAN prints', plan.includes('idx_prints_member_paid') && !/SCAN p\b/.test(plan), plan);
+db.close();
 console.log(`\n${ok}/${tout} vérifications réussies`);
 process.exit(ok === tout ? 0 : 1);

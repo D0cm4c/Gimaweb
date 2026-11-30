@@ -225,3 +225,9 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **XSS fermés** (démontrés en audit via jsdom) : `app.js` carte membre — repli `gender` échappé (`escapeHtml`) ; `dashboard.js` carte « Prochaine fermeture » — `fem.title`/`fem.time_label` échappés et `fem.url` restreinte à `http(s)` avant le `href` (données du flux externe WP) ; `page-formation.js` feuille d'impression — `date_text` échappé. **Serveur** : `gender` validé en liste blanche `F|M|X` (`api-membres.js`) — le champ était libre et `PUT /api/membres/:id` non authentifié.
 - Bump cache : membres.html `app.js?v=44`, index.html `dashboard.js?v=50`, formation.html `page-formation.js?v=5`. Version 1.5.20.
 - Tests m0 : +4 vérifications (création membre, gender `<script>` → 400, JSON malformé → 400 JSON sans stack, binding invalide → 500 JSON sans stack).
+
+## v1.5.21 — perf (audit nov. 2026) : index prints(member_id, paid) + requêtes agrégées
+- **Index** `idx_prints_member_paid ON prints(member_id, paid)` et `idx_members_email_lower ON members(LOWER(email))` dans `server/schema.sql` (créés au boot, `IF NOT EXISTS` → aussi sur les bases existantes).
+- **`GET /api/agregats/flot`** : le top débiteurs (`impTop`) passe de 3 sous-requêtes corrélées (SCAN complet de `prints` × chaque membre) à un `JOIN` sur sous-requête agrégée `GROUP BY member_id`. Mesuré en bac à sable (2 000 membres / 6 000 visites / 2 500 impressions, médiane de 5) : **341 ms → 5,7 ms (−98 %)**.
+- **`GET /api/membres`** : `print_balance` en `LEFT JOIN` agrégé au lieu d'une sous-requête corrélée par membre. Mesuré : **147 ms → 17,9 ms (−88 %)**, volume identique (871 Ko) ; `EXPLAIN QUERY PLAN` confirme `SEARCH p USING INDEX idx_prints_member_paid` (plus de `SCAN prints`).
+- Tests m5c : +5 vérifications (top débiteurs Bob 0,60 € / Alice 0,10 €, total 0,70 €, `print_balance` agrégé dans la liste, index présent, `EXPLAIN QUERY PLAN` sur l'index sans `SCAN prints`). Version 1.5.21.

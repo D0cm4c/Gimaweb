@@ -481,3 +481,10 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - **XSS** : `gender` = liste blanche serveur `F|M|X` ; côté client `app.js:220`, `dashboard.js` (carte fermeture : title/time_label échappés, url http(s) only) et `page-formation.js` (date_text) sont échappés — ne jamais réintroduire de champ brut dans un `innerHTML`.
 - Reste ouvert (prochaines PR, voir rapport d'audit) : index `prints(member_id, paid)` + réécriture flot/membres (338 ms / 157 ms mesurés), transactions sur sync/miroir/locations, rate-limit connexion, `manifest.json` manquant (404), lockfile encore en 1.4.2, code mort (`public/mec.js`, `applyMirror`), table d'audit RGPD.
 - Tests m0 : 4 vérifs de plus. Version **1.5.20**.
+
+## ⚡ v1.5.21 — perf audit (nov. 2026) : index prints + requêtes agrégées
+
+- **À LIRE PAR LES AUTRES SESSIONS** : touche `server/schema.sql` (2 index), `server/api-agregats.js` (impTop en JOIN), `server/api-membres.js` (GET /membres en LEFT JOIN agrégé), `tests/m5c-agregats.js`, `tests/m7-dom.js` (version), `package.json`, `CHANGELOG.md`, ce fichier. Branche `vibe/perf-prints-index-1f14c4` (empilée sur `vibe/audit-err-xss-1f14c4` — PR #62 à fusionner d'abord).
+- **Règle perf** : plus de sous-requête corrélée sur `prints` par ligne de `members` — utiliser le JOIN agrégé + `idx_prints_member_paid` (sinon SCAN prints × N membres ; c'était 338 ms sur flot à 2 000 membres).
+- Reste ouvert : transactions sur sync/miroir/locations (point 5), rate-limit connexion + en-têtes (6), validation montants + audit RGPD (7), code mort + `manifest.json` (8), lockfile (9).
+- Version **1.5.21**.
