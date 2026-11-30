@@ -517,3 +517,11 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - **Règles** : aucun fichier `public/*.js` non inclus dans une page ; aucune méthode `ADWDatabase` sans appel ; tout asset référencé par une page doit exister (manifest.json : c'était un 404).
 - Décision en suspens (à trancher) : `eslint.config.mjs` existe mais eslint n'est ni installé ni en CI — installer en devDep + étape CI, ou supprimer la config.
 - Audit terminé : points 1-9 traités (PR #62-#67). Version **1.5.25**.
+
+## \ud83e\udde9 v1.5.26 \u2014 qualit\u00e9 : ESLint en devDep + CI (d\u00e9cision tranch\u00e9e)
+
+- **\u00c0 LIRE PAR LES AUTRES SESSIONS** : touche `package.json`, `package-lock.json`, `eslint.config.mjs`, `.github/workflows/ci.yml`, `public/app.js`, `public/tickets.js`, `public/dashboard.js`, `public/page-formation.js`, `public/page-formations.js` (+ bumps `?v=` dans `membres.html`, `index.html`, `formation.html`, `formations.html`, `tickets.html`), `server/serveur.js`, `server/api-formations.js`, `server/api-locations.js`, `server/import-xml.js`, `tests/m7-dom.js` (version), `CHANGELOG.md`, ce fichier. Branche `vibe/eslint-ci-1f14c4`.
+- **R\u00e8gle** : avant tout commit, lancer `npm run lint && npm test` ; la CI ex\u00e9cute `npm run lint` apr\u00e8s `npm ci` (0 erreur tol\u00e9r\u00e9 ; les warnings `no-unused-vars` restent en niveau warn et ne bloquent pas).
+- D\u00e9cision tranch\u00e9e : `eslint.config.mjs` est d\u00e9sormais actif (eslint v10 en devDependency) \u2014 la config n'est plus orpheline.
+- Le lint a trouv\u00e9 2 vrais bugs corrig\u00e9s : typo `escapeHtmlescapeHtml` (`app.js`), bloc doubl\u00e9 de suppression de ticket (`tickets.js`).
+- Audit termin\u00e9 : points 1-9 + ESLint trait\u00e9s (PR #62-#67 + cette PR). Version **1.5.26**.

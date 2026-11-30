@@ -2,6 +2,8 @@
         'use strict';
 
         var grid = document.getElementById('eventsGrid');
+        var bookingsPendingBadge = document.getElementById('bookingsPendingBadge');
+        var bookingsQueue = document.getElementById('bookingsQueue');
         var statusBox = document.getElementById('mecStatus');
         var emptyState = document.getElementById('emptyState');
         var countEl = document.getElementById('eventsCount');

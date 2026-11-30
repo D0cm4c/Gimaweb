@@ -354,7 +354,7 @@
             if (waitlistLogicAttached) return;
             waitlistLogicAttached = true;
             var wlFormation = f;
-            attachWaitlistLogic = function (nf) { wlFormation = nf; };
+            attachWaitlistLogic = function (nf) { wlFormation = nf; }; // eslint-disable-line no-func-assign -- ré-attachement mémoïsé intentionnel
             content.addEventListener('click', function (e) {
                 var book = e.target.closest('.wl-book');
                 if (book) {
@@ -428,7 +428,7 @@
             if (attendeeLogicAttached) return;
             attendeeLogicAttached = true;
             var currentFormation = f;
-            attachAttendeeLogic = function (nf) { currentFormation = nf; }; // maj de la formation courante
+            attachAttendeeLogic = function (nf) { currentFormation = nf; }; // eslint-disable-line no-func-assign -- maj de la formation courante (ré-attachement mémoïsé)
             content.addEventListener('click', function (e) {
                 var payBtn = e.target.closest('.fm-pay');
                 if (payBtn) {
@@ -454,7 +454,7 @@
                     var target = attBtn.getAttribute('data-att'); // 'present' | 'canceled'
                     var msg = null;
                     if (window.ADWNotifications) {
-                        var msg = target === 'present'
+                        msg = target === 'present'
                             ? '✅ Présence confirmée (formation « ' + currentFormation.title + ' »)'
                             : target === 'canceled'
                             ? '🚫 Inscription marquée annulée (formation « ' + currentFormation.title + ' »)'

@@ -149,14 +149,6 @@
             }
         });
         });
-        // Suppression : garde admin (décision utilisateur) + confirmation
-        window.ADWAuth.ensureUnlocked('Supprimer un ticket — action réservée à l\u2019équipe.').then(function (ok) {
-            if (!ok) return;
-            if (confirm('Supprimer l’incident « ' + t.title + ' » ?\n\nCette action est définitive.')) {
-                window.ADWDatabase.deleteTicket(t.id);
-                refresh();
-            }
-        });
     });
 
     document.querySelectorAll('[data-status]').forEach(function (btn) {

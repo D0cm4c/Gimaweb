@@ -439,9 +439,9 @@
                 btns.forEach(function (b, i) { b.classList.toggle('bk-active', i === state.subIndex); });
             } else if (e.key === 'ArrowLeft' && opts.subActions && state.activeIndex >= 0) {
                 e.preventDefault();
-                var btns = els[state.activeIndex].querySelectorAll(opts.subActions);
+                var btnsL = els[state.activeIndex].querySelectorAll(opts.subActions);
                 state.subIndex = Math.max(state.subIndex - 1, -1);
-                btns.forEach(function (b, i) { b.classList.toggle('bk-active', i === state.subIndex); });
+                btnsL.forEach(function (b, i) { b.classList.toggle('bk-active', i === state.subIndex); });
             } else if (e.key === 'Enter') {
                 e.preventDefault();
                 if (state.activeIndex >= 0 && state.members[state.activeIndex]) {

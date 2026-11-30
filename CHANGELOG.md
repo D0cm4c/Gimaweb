@@ -260,3 +260,10 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **Lockfile resynchronisé** (`npm install --package-lock-only`) : champ `version` 1.4.2 → 1.5.25 (écart d'hygiène constaté en audit).
 - Conservé volontairement : `POST /api/listes-attente/migrer` (utilisé par les tests), `tools/audit-mec-api.cjs` (outil documenté), `eslint.config.mjs` (décision à prendre : installer eslint en devDep + CI, ou supprimer la config).
 - Test m0 : +1 vérif (`GET /manifest.json` → 200 JSON avec icônes). Version 1.5.25.
+
+## v1.5.26 \u2014 qualit\u00e9 (audit nov. 2026, d\u00e9cision tranch\u00e9e) : ESLint en devDep + script lint + \u00e9tape CI
+- **ESLint v10 en devDependency** + script `npm run lint` ; \u00e9tape `npm run lint` dans la CI juste apr\u00e8s `npm ci` \u2014 `eslint.config.mjs` existait mais n'\u00e9tait jamais ex\u00e9cut\u00e9 (d\u00e9cision en suspens de v1.5.25 tranch\u00e9e : on installe, on ne supprime pas).
+- **2 vrais bugs d\u00e9tect\u00e9s par le lint et corrig\u00e9s** : `public/app.js` appelait `escapeHtmlescapeHtml` (faute de frappe \u2192 ReferenceError au rendu du genre d'un membre) ; `public/tickets.js` contenait un bloc de suppression de ticket en double (la copie r\u00e9f\u00e9ren\u00e7ait une variable hors de port\u00e9e \u2192 ReferenceError au clic).
+- Autres corrections de lint : d\u00e9clarations en double renomm\u00e9es (`var btns` \u2192 `btnsL` dans dashboard.js, `var msg` \u2192 affectation dans page-formation.js), variables mortes supprim\u00e9es (`aujourdhui` dans api-formations.js/api-locations.js, `decodeEntites` dans import-xml.js), globales navigateur manquantes ajout\u00e9es dans `eslint.config.mjs`, `// eslint-disable-line` devenu inutile retir\u00e9 dans serveur.js.
+- Cache-bust : `app.js?v=45` (membres.html), `dashboard.js?v=51` (index.html), `page-formations.js?v=45` (formations.html), `page-formation.js?v=6` (formation.html), `tickets.js?v=5` (tickets.html).
+- R\u00e9sultat : `npx eslint .` = **0 erreur**, 38 avertissements (niveau warn, non bloquants). Version 1.5.26.
