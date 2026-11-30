@@ -239,3 +239,11 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **Locations** (`api-locations.js`) : création (location + créneaux + notif), modification (maj + remplacement des créneaux + notif, avec validation des dates rejetée en 400 via le gestionnaire global), suppression = transactions.
 - **`migrerAttentesPassees`** (`api-salles.js`) : transaction.
 - Test m2b : +2 vérifications (PUT dates avec doublon → 500 JSON sans stack + rollback : dates inchangées). Version 1.5.22.
+
+## v1.5.23 — audit sécurité (nov. 2026) : en-têtes, rate-limit connexion, comparaisons temps constant, Secure
+- **En-têtes de sécurité** sur toutes les réponses (`server/serveur.js`) : `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, CSP `default-src 'self'` (+ `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'self'` ; `script-src 'self' 'unsafe-inline'` car les pages ont des blocs `<script>` inline — nonces = chantier futur), HSTS uniquement quand TLS est actif.
+- **Rate-limit** sur `POST /api/auth/connexion` : 5 échecs / 5 min par IP → 429 (force brute ralentie, aucun nouveau dépendance).
+- **Comparaisons en temps constant** : hash du mot de passe via `crypto.timingSafeEqual` (plus de `!==`) ; secret `BOOKINGS_SECRET` comparé par sha256 des deux côtés (`api-bookings.js`).
+- **Cookie `Secure`** ajouté dès que le serveur écoute en HTTPS (`TLS_ACTIF` calculé au boot).
+- **Import XML** : la session admin est vérifiée **avant** le parseur 64 Mo (`/api/membres/import`) — un client non authentifié ne peut plus pousser 64 Mo en mémoire.
+- Tests : m0 +3 vérifs (en-têtes, pas de HSTS en HTTP, cookie sans Secure en HTTP, 429 au 6e échec) ; m9 +1 vérif (Secure présent en HTTPS). Version 1.5.23.

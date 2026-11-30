@@ -14,10 +14,14 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
 
     // ---- Garde : endpoint appelé par le plugin WP avec un secret server-to-server ----
     const BOOKINGS_SECRET = process.env.BOOKINGS_SECRET || '';
+    // audit nov. 2026 (v1.5.23) : comparaison en temps constant (sha256 des deux côtés) — plus de === sur le secret
     const secretOk = (req) => {
         if (!BOOKINGS_SECRET) return false;
         const auth = req.headers.authorization || '';
-        return auth === `Bearer ${BOOKINGS_SECRET}` || req.get('x-adw-secret') === BOOKINGS_SECRET;
+        const fourni = auth.startsWith('Bearer ') ? auth.slice(7) : (req.get('x-adw-secret') || '');
+        const hFourni = crypto.createHash('sha256').update(String(fourni), 'utf8').digest();
+        const hAttendu = crypto.createHash('sha256').update(BOOKINGS_SECRET, 'utf8').digest();
+        return crypto.timingSafeEqual(hFourni, hAttendu);
     };
 
     // ---- Matching hiérarchique (maquette matchBookingToMember) ----

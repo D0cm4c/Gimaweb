@@ -49,6 +49,20 @@ try {
     const nonLivree = await fetchApi('/api/quelquechose');
     verifie('endpoint non livré → 501', nonLivree.status === 501);
 
+    // audit nov. 2026 (v1.5.23) : en-têtes de sécurité sur toutes les réponses
+    const brute = await fetch('http://127.0.0.1:32123/api/sante');
+    const h = brute.headers;
+    verifie('en-têtes sécu : nosniff + X-Frame-Options + Referrer-Policy + CSP', h.get('x-content-type-options') === 'nosniff' && h.get('x-frame-options') === 'SAMEORIGIN' && Boolean(h.get('referrer-policy')) && (h.get('content-security-policy') || '').includes("default-src 'self'"), Object.fromEntries(h.entries()));
+    verifie('pas de HSTS en HTTP (TLS inactif ici)', h.get('strict-transport-security') === null, h.get('strict-transport-security'));
+    verifie('cookie de session SANS Secure en HTTP', /gimaweb_session=/.test(bonne.cookies) && !/Secure/.test(bonne.cookies), bonne.cookies);
+
+    // audit nov. 2026 (v1.5.23) : rate-limit 5 échecs / 5 min par IP sur /connexion
+    let dernier = null;
+    for (let i = 0; i < 6; i++) {
+        dernier = await fetch('http://127.0.0.1:32123/api/auth/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'faux' }) });
+    }
+    verifie('6e échec de connexion → 429 (rate-limit)', dernier.status === 429, dernier.status);
+
     // audit nov. 2026 (v1.5.20) : gestionnaire d'erreurs global + liste blanche gender
     const membre = await fetchApi('/api/membres', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ first_name: 'Test', last_name: 'Audit' }) });
     verifie('création membre → 201', membre.status === 201, membre.body);

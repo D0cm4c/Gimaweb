@@ -80,6 +80,8 @@ const demarrer = (port, tls) => new Promise((resolve) => {
         body: JSON.stringify({ password: 'chantier' }),
     });
     verifie('connexion admin en HTTPS : 200 + cookie de session', co.status === 200 && (co.headers.get('set-cookie') || '').includes('gimaweb_session'), co.status);
+    verifie('cookie de session AVEC Secure en HTTPS (audit v1.5.23)', (co.headers.get('set-cookie') || '').includes('Secure'), co.headers.get('set-cookie'));
+    verifie('cookie de session AVEC Secure en HTTPS (audit v1.5.23)', (co.headers.get('set-cookie') || '').includes('Secure'), co.headers.get('set-cookie'));
     srv.kill();
 }
 

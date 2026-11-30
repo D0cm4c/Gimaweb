@@ -496,3 +496,10 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - Note : dans une transaction, une erreur de validation se signale par `throw Object.assign(new Error(msg), { status: 400, expose: true })` → le gestionnaire global v1.5.20 répond 400 JSON propre et tout est rollback.
 - Reste ouvert : rate-limit connexion + en-têtes (6), validation montants + audit RGPD (7), code mort + `manifest.json` (8), lockfile (9).
 - Version **1.5.22**.
+
+## 🔒 v1.5.23 — audit sécurité (nov. 2026) : en-têtes, rate-limit, temps constant, Secure
+
+- **À LIRE PAR LES AUTRES SESSIONS** : touche `server/serveur.js`, `server/api-bookings.js`, `tests/m0.js`, `tests/m9-https.js`, `tests/m7-dom.js` (version), `package.json`, `CHANGELOG.md`, ce fichier. Branche `vibe/secu-headers-ratelimit-1f14c4`.
+- **Règles** : jamais de `===` sur un secret (hash + `crypto.timingSafeEqual`) ; `/api/auth/connexion` rate-limité 5 échecs/5 min/IP → 429 ; en-têtes de sécurité systématiques (CSP `default-src 'self'`, nonces à prévoir pour retirer `'unsafe-inline'`) ; cookie `Secure` + HSTS uniquement en TLS ; garde session AVANT tout parseur volumineux.
+- Reste ouvert : validation montants (NaN→NULL) + purge sessions + table d'audit RGPD (7), code mort + `manifest.json` (8), lockfile (9).
+- Version **1.5.23**.

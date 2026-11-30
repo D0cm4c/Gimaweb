@@ -25,6 +25,10 @@ const RACINE = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT || 3000);
 const DB_PATH = process.env.DB_PATH || path.join(RACINE, 'data', 'gimaweb.db');
 const MOT_DE_PASSE_HASH = process.env.ADMIN_HASH_SHA256 || '';
+// audit nov. 2026 (v1.5.23) : calculé tôt pour le flag Secure du cookie et HSTS quand TLS est actif
+const TLS_CERT = process.env.TLS_CERT || '';
+const TLS_KEY = process.env.TLS_KEY || '';
+const TLS_ACTIF = Boolean(TLS_CERT && TLS_KEY && fs.existsSync(TLS_CERT) && fs.existsSync(TLS_KEY));
 const SESSION_DURATION_MS = 30 * 60 * 1000; // 30 min, comme la maquette
 
 // Sûreté de démarrage : le mot de passe admin doit être configuré (aucun secret par défaut)
@@ -81,15 +85,34 @@ if (compteSalles.n === 0) {
 // ---- Auth : mot de passe unique partagé + cookie de session (décision figée n° 1) ----
 const sessions = new Map(); // token -> expire
 const cookieHeader = (res, token, maxAgeS) => {
-    res.setHeader('Set-Cookie', `gimaweb_session=${token}; HttpOnly; Path=/; Max-Age=${maxAgeS}; SameSite=Lax`);
+    // audit nov. 2026 (v1.5.23) : Secure dès que le serveur écoute en HTTPS
+    res.setHeader('Set-Cookie', `gimaweb_session=${token}; HttpOnly; Path=/; Max-Age=${maxAgeS}; SameSite=Lax${TLS_ACTIF ? '; Secure' : ''}`);
 };
 const auth = express.Router();
+// audit nov. 2026 (v1.5.23) : rate-limit par IP sur la connexion (force brute) + comparaison
+// du hash en temps constant (crypto.timingSafeEqual, jamais === sur des secrets)
+const tentativesConnexion = new Map(); // ip -> [horodatages des échecs]
+const LIMITE_ECHECS = 5;
+const FENETRE_ECHECS_MS = 5 * 60 * 1000;
 auth.post('/connexion', (req, res) => {
+    const ip = req.socket.remoteAddress || 'inconnu';
+    const maintenant = Date.now();
+    const echecs = (tentativesConnexion.get(ip) || []).filter((t) => maintenant - t < FENETRE_ECHECS_MS);
+    if (echecs.length >= LIMITE_ECHECS) {
+        tentativesConnexion.set(ip, echecs);
+        return res.status(429).json({ erreur: 'Trop de tentatives — réessaie dans quelques minutes.' });
+    }
     const passe = String((req.body && req.body.password) || '');
     const hash = crypto.createHash('sha256').update(passe, 'utf8').digest('hex');
-    if (hash !== MOT_DE_PASSE_HASH) {
+    const hashAttendu = String(MOT_DE_PASSE_HASH || '');
+    const identique = hash.length === hashAttendu.length &&
+        crypto.timingSafeEqual(Buffer.from(hash, 'utf8'), Buffer.from(hashAttendu, 'utf8'));
+    if (!identique) {
+        echecs.push(maintenant);
+        tentativesConnexion.set(ip, echecs);
         return res.status(401).json({ erreur: 'Mot de passe incorrect.' });
     }
+    tentativesConnexion.delete(ip);
     const token = crypto.randomBytes(32).toString('hex');
     sessions.set(token, Date.now() + SESSION_DURATION_MS);
     cookieHeader(res, token, Math.round(SESSION_DURATION_MS / 1000));
@@ -125,9 +148,24 @@ const gardeAdmin = (req, res, next) => {
 // ---- Application ----
 const app = express();
 app.disable('x-powered-by');
+// En-têtes de sécurité (audit nov. 2026, v1.5.23). CSP avec 'unsafe-inline' scripts/styles car les
+// pages contiennent des blocs <script> inline (passage aux nonces = chantier ultérieur) ; on bloque
+// quand même les sources externes, object/embed, le base-hijack et le framing.
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
+    if (TLS_ACTIF) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    next();
+});
 // Import XML de l'ancienne base Access : le XML des 3 806 membres dépasse largement 2 Mo
-// → limite dédiée AVANT le parseur JSON global (le garde 50 Mo reste côté endpoint)
-app.use('/api/membres/import', express.json({ limit: '64mb' }));
+// → limite dédiée AVANT le parseur JSON global (le garde 50 Mo reste côté endpoint).
+// audit nov. 2026 (v1.5.23) : la session admin est vérifiée AVANT de parser jusqu'à 64 Mo en mémoire
+app.use('/api/membres/import', (req, res, next) => {
+    if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
+    next();
+}, express.json({ limit: '64mb' }));
 app.use(express.json({ limit: '2mb' }));
 
 app.get('/api/sante', (req, res) => {
@@ -191,9 +229,7 @@ process.on('unhandledRejection', (e) => {
 // ---- HTTPS (v1.5.9) : en WiFi LAN, le mot de passe admin ne doit JAMAIS partir en clair.
 // Si TLS_CERT + TLS_KEY sont fournis (cf. tools/generer-certificat.sh), le serveur écoute en HTTPS.
 // Sinon il reste en HTTP (développement / machine isolée) — le schéma est affiché au boot.
-const TLS_CERT = process.env.TLS_CERT || '';
-const TLS_KEY = process.env.TLS_KEY || '';
-if (TLS_CERT && TLS_KEY && fs.existsSync(TLS_CERT) && fs.existsSync(TLS_KEY)) {
+if (TLS_ACTIF) {
     const https = (await import('node:https')).createServer(
         { cert: fs.readFileSync(TLS_CERT), key: fs.readFileSync(TLS_KEY) }, app
     );
