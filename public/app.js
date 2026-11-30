@@ -69,7 +69,10 @@
         expired: "(m.subscription IS NOT NULL AND m.subscription != 'none') AND date(m.end_date) < date('now') AND m.end_date IS NOT NULL",
         subscribed: 'm.subscription != \'none\'',
         inactive: "(m.subscription = 'none' OR m.subscription IS NULL)",
-        'prints-due': '(SELECT COALESCE(SUM(amount), 0) FROM prints p WHERE p.member_id = m.id AND paid = 0) > 0'
+        'prints-due': '(SELECT COALESCE(SUM(amount), 0) FROM prints p WHERE p.member_id = m.id AND paid = 0) > 0',
+        // v1.5.26 : filtre « sur liste d'attente » — le membre figure dans >= 1 liste d'attente
+        // (statut waiting ou contacted ; enrolled = sortie de liste), toutes formations confondues
+        'waitlist': "EXISTS (SELECT 1 FROM waitlist w WHERE w.member_id = m.id AND w.status IN ('waiting', 'contacted'))"
     };
 
     function loadPrefs() {
@@ -171,7 +174,8 @@
         expired: function (m) { return (m.subscription || 'none') !== 'none' && m.end_date && m.end_date < new Date().toISOString().slice(0, 10); },
         subscribed: function (m) { return (m.subscription || 'none') !== 'none'; },
         inactive: function (m) { return (m.subscription || 'none') === 'none'; },
-        'prints-due': function (m) { return (m.print_balance || 0) > 0; }
+        'prints-due': function (m) { return (m.print_balance || 0) > 0; },
+        'waitlist': function (m) { return (m.attente_count || 0) > 0; }
     };
 
     function getMembers() {

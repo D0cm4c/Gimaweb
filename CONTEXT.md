@@ -525,3 +525,8 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - D\u00e9cision tranch\u00e9e : `eslint.config.mjs` est d\u00e9sormais actif (eslint v10 en devDependency) \u2014 la config n'est plus orpheline.
 - Le lint a trouv\u00e9 2 vrais bugs corrig\u00e9s : typo `escapeHtmlescapeHtml` (`app.js`), bloc doubl\u00e9 de suppression de ticket (`tickets.js`).
 - Audit termin\u00e9 : points 1-9 + ESLint trait\u00e9s (PR #62-#67 + cette PR). Version **1.5.26**.
+## ✨ v1.5.27 — filtre « ⏳ Attente » dans membres.html
+
+- Demande : voir QUI est en liste d'attente, même sur plusieurs formations. Implémentation : `attente_count` (COUNT waitlist WHERE status IN ('waiting','contacted')) ajouté au SELECT de GET /api/membres ; bouton `data-filter="waitlist"` « ⏳ Attente » dans la seg-bar de membres.html + FILTRES_CLIENT/FILTERS `waitlist` dans app.js (le filtre tourne côté client, comme les autres). Statut 'enrolled' exclu (= sortie de liste à l'inscription, en transaction depuis v1.5.22).
+- LEÇON : route = /api/listes-attente (pas /api/salles/…) ; jsdom disparaît après un pull si npm ci oublié (lockfile resynchronisé par la PR #67) ; assertions de filtre en base de test mono-membre : comparer au COMPTE ATTENDU depuis l'API, pas à « moins qu'avant ».
+- m7-dom : +7 → 183/183. Version 1.5.27 — renumérotée : l'autre session a fusionné le 1.5.25 (PR #67) ET un 1.5.26 (ESLint) pendant la préparation de ce fix. Cache app.js v=46 (le v=45 appartenait à la PR ESLint).

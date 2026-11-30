@@ -267,3 +267,12 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - Autres corrections de lint : d\u00e9clarations en double renomm\u00e9es (`var btns` \u2192 `btnsL` dans dashboard.js, `var msg` \u2192 affectation dans page-formation.js), variables mortes supprim\u00e9es (`aujourdhui` dans api-formations.js/api-locations.js, `decodeEntites` dans import-xml.js), globales navigateur manquantes ajout\u00e9es dans `eslint.config.mjs`, `// eslint-disable-line` devenu inutile retir\u00e9 dans serveur.js.
 - Cache-bust : `app.js?v=45` (membres.html), `dashboard.js?v=51` (index.html), `page-formations.js?v=45` (formations.html), `page-formation.js?v=6` (formation.html), `tickets.js?v=5` (tickets.html).
 - R\u00e9sultat : `npx eslint .` = **0 erreur**, 38 avertissements (niveau warn, non bloquants). Version 1.5.26.
+## v1.5.27 — membres.html : filtre « ⏳ Attente » (sur liste d'attente, toutes formations confondues)
+- **Demande porteur** : savoir qui est en liste d'attente, même si le membre y figure pour plusieurs formations.
+- `GET /api/membres` expose `attente_count` : nombre de listes d'attente actives du membre (`status IN ('waiting','contacted')` — `enrolled` = sortie de liste).
+- Nouveau bouton filtre « ⏳ Attente » dans la barre de filtres de membres.html (à côté de Dettes) : affiche exactement les membres avec `attente_count > 0`, indépendamment du nombre de formations concernées. Filtre client réutilisé (`FILTRES_CLIENT`), préférence persistée comme les autres (`localStorage`), retour à « Tous » restaure la liste complète.
+- `app.js?v=46` (cache busting — le v=45 a été consommé par la PR ESLint).
+- m7-dom : +7 (pose sur liste d'attente via l'API, `attente_count` exposé et nul ailleurs, bouton présent, clic → exactement les membres attendus, cible listée, bouton actif, retour à Tous) — **183/183**.
+
+### Coordination des versions
+- 1.5.25 = PR #67 (nettoyage) ; 1.5.26 = PR ESLint (autre session, fusionnée après mon annonce de 1.5.26) ; **1.5.27 = cette PR** (annoncée en commentaire sur #67 puis renumérotée).

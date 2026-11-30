@@ -75,6 +75,7 @@ export const creerApiMembres = (db, { sessionValide = () => false, notifier = ()
             `SELECT m.*,
              (SELECT COUNT(*) FROM visits v WHERE v.member_id = m.id) AS visit_count,
              (SELECT COUNT(*) FROM visits v WHERE v.member_id = m.id AND v.visit_date = ?) AS visited_today,
+             (SELECT COUNT(*) FROM waitlist w WHERE w.member_id = m.id AND w.status IN ('waiting', 'contacted')) AS attente_count,
              COALESCE(ps.solde, 0) AS print_balance
              FROM members m
              LEFT JOIN (SELECT member_id, SUM(amount) AS solde FROM prints WHERE paid = 0 GROUP BY member_id) ps
