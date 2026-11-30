@@ -163,7 +163,8 @@ export const creerApiTickets = (db, { sessionValide = () => false, notifier = ()
         if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
         let supprimes = 0;
         db.transaction(() => {
-            for (const table of ['visits', 'prints', 'formations_members', 'members', 'bookings_remote', 'suggestions', 'waitlist', 'fm_payment_log']) {
+            // v1.5.24 : audit_log aussi purgé (métadonnées poste/horodatage/opération uniquement)
+            for (const table of ['visits', 'prints', 'formations_members', 'members', 'bookings_remote', 'suggestions', 'waitlist', 'fm_payment_log', 'audit_log']) {
                 const info = db.prepare(`DELETE FROM ${table}`).run();
                 supprimes += info.changes;
             }

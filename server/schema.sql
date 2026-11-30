@@ -228,3 +228,14 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT
 );
+
+-- v1.5.24 : journal d'audit minimal (évaluation RGPD de l'audit nov. 2026, validée par le porteur)
+-- poste émetteur (IP), horodatage, opération. JAMAIS de contenu de requête (données personnelles).
+CREATE TABLE IF NOT EXISTS audit_log (
+    id TEXT PRIMARY KEY,
+    horodatage TEXT NOT NULL,
+    poste TEXT,
+    methode TEXT NOT NULL,
+    route TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_horodatage ON audit_log(horodatage);

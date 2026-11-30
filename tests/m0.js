@@ -56,6 +56,15 @@ try {
     verifie('pas de HSTS en HTTP (TLS inactif ici)', h.get('strict-transport-security') === null, h.get('strict-transport-security'));
     verifie('cookie de session SANS Secure en HTTP', /gimaweb_session=/.test(bonne.cookies) && !/Secure/.test(bonne.cookies), bonne.cookies);
 
+    // audit nov. 2026 (v1.5.24) : journal d'audit RGPD — garde admin + trace des écritures
+    const auditSans = await fetch('http://127.0.0.1:32123/api/audit');
+    verifie('GET /api/audit sans session → 401', auditSans.status === 401, auditSans.status);
+    const relog = await fetchApi('/api/auth/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'chantier' }) });
+    verifie('re-connexion → 200 (pour lire le journal)', relog.status === 200, relog.status);
+    const audit = await fetch('http://127.0.0.1:32123/api/audit', { headers: { Cookie: relog.cookies.split(';')[0] } });
+    const auditBody = await audit.json();
+    verifie('GET /api/audit avec session → 200 + POST /api/auth/connexion tracé (poste 127.0.0.1)', audit.status === 200 && Array.isArray(auditBody) && auditBody.some((l) => l.methode === 'POST' && l.route === '/api/auth/connexion' && String(l.poste).includes('127.0.0.1')), auditBody && auditBody[0]);
+
     // audit nov. 2026 (v1.5.23) : rate-limit 5 échecs / 5 min par IP sur /connexion
     let dernier = null;
     for (let i = 0; i < 6; i++) {
@@ -87,7 +96,7 @@ await new Promise(r => setTimeout(r, 300));
 const Database = (await import('better-sqlite3')).default;
 const db = new Database('data-tests/gimaweb-m0.db');
 const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(r => r.name);
-verifie('19 tables créées (v1.5.12 : + settings)', tables.length === 19 && tables.includes('settings') && tables.includes('locations') && tables.includes('location_dates'), tables.join(','));
+verifie('20 tables créées (v1.5.24 : + audit_log)', tables.length === 20 && tables.includes('settings') && tables.includes('locations') && tables.includes('location_dates') && tables.includes('audit_log'), tables.join(','));
 const salles = db.prepare('SELECT name, capacity FROM rooms ORDER BY sort_order').all();
 verifie('salles 15/8/25', salles.map(s => s.capacity).join(',') === '15,8,25', JSON.stringify(salles));
 

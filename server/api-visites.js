@@ -40,6 +40,11 @@ export const creerApiVisites = (db) => {
         }
         const montant = (req.body && req.body.amount != null) ? Number(req.body.amount)
             : (membre.subscription && membre.subscription !== 'none' ? 0 : TARIFS.visite);
+        // audit nov. 2026 (v1.5.24) : un montant non fini (NaN) était stocké en NULL (visite gratuite
+        // silencieuse, démontré en audit) et un montant négatif était accepté — rejet 400 maintenant
+        if (!Number.isFinite(montant) || montant < 0) {
+            return res.status(400).json({ erreur: 'Montant invalide (nombre fini >= 0 requis).' });
+        }
         const motif = req.body && req.body.reason ? String(req.body.reason) : null;
         const id = nouvelId('v');
         db.prepare('INSERT INTO visits (id, member_id, visit_date, amount, reason) VALUES (?, ?, ?, ?, ?)')

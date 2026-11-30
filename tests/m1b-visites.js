@@ -45,6 +45,15 @@ try {
     const vis3 = await fetchApi('/api/visites', json('POST', { member_id: avecAbo.body.id }));
     verifie('pointage abonné → 0 € (incluse)', vis3.status === 201 && vis3.body.amount === 0 && vis3.body.incluse_abonnement === true, vis3.body);
 
+    // audit nov. 2026 (v1.5.24) : montant de visite validé (fini, >= 0) — avant NaN -> NULL, négatif accepté
+    const tier = await fetchApi('/api/membres', json('POST', { first_name: 'Trois', last_name: 'Test' }));
+    const visNaN = await fetchApi('/api/visites', json('POST', { member_id: tier.body.id, amount: 'abc' }));
+    verifie('visite amount="abc" → 400 (avant : NaN stocké en NULL)', visNaN.status === 400, visNaN.body);
+    const visNeg = await fetchApi('/api/visites', json('POST', { member_id: tier.body.id, amount: -5 }));
+    verifie('visite amount=-5 → 400', visNeg.status === 400, visNeg.body);
+    const visOk = await fetchApi('/api/visites', json('POST', { member_id: tier.body.id, amount: 2.5 }));
+    verifie('visite amount=2.5 valide → 201', visOk.status === 201 && visOk.body.amount === 2.5, visOk.body);
+
     const visMembreInconnu = await fetchApi('/api/visites', json('POST', { member_id: 'mb-x' }));
     verifie('pointage membre inconnu → 404', visMembreInconnu.status === 404);
 
@@ -52,7 +61,7 @@ try {
     verifie('GET historique visites → 1', historiqueVisites.status === 200 && historiqueVisites.body.length === 1, historiqueVisites.body);
 
     const journalier = await fetchApi('/api/visites');
-    verifie('GET /api/visites (jour) → 2 avec identités', journalier.status === 200 && journalier.body.length === 2 && journalier.body[0].member_no === 1000, journalier.body.length);
+    verifie('GET /api/visites (jour) → 3 avec identités (dont #1000)', journalier.status === 200 && journalier.body.length === 3 && journalier.body.some((v) => v.member_no === 1000), journalier.body.length);
 
     const fiche = await fetchApi(`/api/membres/${sansAbo.body.id}`);
     verifie('fiche enrichie après pointage (visited_today=1)', fiche.body.visit_count === 1 && fiche.body.visited_today === 1, fiche.body.visit_count);

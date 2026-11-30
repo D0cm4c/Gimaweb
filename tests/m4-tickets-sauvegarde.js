@@ -181,9 +181,12 @@ try {
     const dbP = new Database(path.resolve('data-tests', 'gimaweb-m4-tickets-sauvegarde.db'));
     const sallesRestantes = dbP.prepare('SELECT COUNT(*) AS n FROM rooms').get().n;
     const formationsRestantes = dbP.prepare('SELECT COUNT(*) AS n FROM formations').get().n;
+    const auditReste = dbP.prepare('SELECT COUNT(*) AS n FROM audit_log').get().n;
+    const auditRoute = dbP.prepare('SELECT route FROM audit_log').all().map((r) => r.route);
     dbP.close();
     verifie('données personnelles à zéro', apresPurge.body.length === 0, apresPurge.body.length);
     verifie('les salles et formations sont conservées', sallesRestantes === 3, { sallesRestantes, formationsRestantes });
+    verifie('journal d’audit vidé par la purge, seule l’opération de purge elle-même reste tracée (v1.5.24)', auditReste === 1 && auditRoute[0] === '/api/rgpd/purge', { auditReste, auditRoute });
 } catch (e) {
     console.log('❌ échec du test :', e.message);
     console.log(e.stack.split('\n').slice(0, 3).join('\n'));

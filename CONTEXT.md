@@ -503,3 +503,10 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - **Règles** : jamais de `===` sur un secret (hash + `crypto.timingSafeEqual`) ; `/api/auth/connexion` rate-limité 5 échecs/5 min/IP → 429 ; en-têtes de sécurité systématiques (CSP `default-src 'self'`, nonces à prévoir pour retirer `'unsafe-inline'`) ; cookie `Secure` + HSTS uniquement en TLS ; garde session AVANT tout parseur volumineux.
 - Reste ouvert : validation montants (NaN→NULL) + purge sessions + table d'audit RGPD (7), code mort + `manifest.json` (8), lockfile (9).
 - Version **1.5.23**.
+
+## 📋 v1.5.24 — audit robustesse/RGPD (nov. 2026) : montants, sessions, journal d'audit
+
+- **À LIRE PAR LES AUTRES SESSIONS** : touche `server/schema.sql` (+ `audit_log`), `server/serveur.js` (purge sessions, middleware audit, `GET /api/audit`), `server/api-visites.js` (montant validé), `server/api-tickets.js` (purge inclut audit_log), `tests/m0.js`, `tests/m1b-visites.js`, `tests/m4-tickets-sauvegarde.js`, `tests/m7-dom.js` (version), `package.json`, `CHANGELOG.md`, ce fichier. Branche `vibe/audit-rgpd-montants-1f14c4`.
+- **Règles** : tout montant utilisateur = `Number.isFinite && >= 0` sinon 400 ; le journal d'audit ne trace QUE poste/horodatage/méthode/route (jamais le body) et n'enregistre que les écritures réussies ; `GET /api/audit` est derrière la garde admin ; la purge RGPD vide `audit_log` puis trace la purge elle-même (preuve d’effacement).
+- Reste ouvert : code mort + `manifest.json` (8), lockfile (9).
+- Version **1.5.24**.

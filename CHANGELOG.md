@@ -247,3 +247,9 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **Cookie `Secure`** ajouté dès que le serveur écoute en HTTPS (`TLS_ACTIF` calculé au boot).
 - **Import XML** : la session admin est vérifiée **avant** le parseur 64 Mo (`/api/membres/import`) — un client non authentifié ne peut plus pousser 64 Mo en mémoire.
 - Tests : m0 +3 vérifs (en-têtes, pas de HSTS en HTTP, cookie sans Secure en HTTP, 429 au 6e échec) ; m9 +1 vérif (Secure présent en HTTPS). Version 1.5.23.
+
+## v1.5.24 — audit robustesse/RGPD (nov. 2026) : montants validés, sessions purgées, journal d'audit minimal
+- **Montants de visite** (`api-visites.js`) : `amount` doit être un nombre fini ≥ 0, sinon 400. Avant : `amount:'abc'` → NaN stocké en NULL (visite gratuite silencieuse, démontré en audit) et montants négatifs acceptés.
+- **Sessions** (`serveur.js`) : purge périodique (10 min, `unref`) des jetons expirés — avant, un jeton jamais re-présenté restait en mémoire indéfiniment.
+- **Journal d'audit RGPD** (évaluation du rapport validée) : nouvelle table `audit_log(id, horodatage, poste, methode, route)` + index sur l'horodatage. Un middleware trace chaque écriture **réussie** (< 400) sur `/api` : poste émetteur = `req.socket.remoteAddress`, horodatage, méthode, route — **jamais le corps ni la query string** (pas de données personnelles). Lecture admin : `GET /api/audit?limite=` (garde session). La purge RGPD vide `audit_log`, puis y consigne l’opération de purge elle-même (preuve d’effacement).
+- Tests : m0 +3 vérifs (20 tables, `/api/audit` 401 sans session, trace POST connexion avec poste 127.0.0.1) ; m1b +3 vérifs (amount abc/-5 → 400, 2.5 → 201) ; m4 +1 vérif (audit_log vidé par la purge). Version 1.5.24.

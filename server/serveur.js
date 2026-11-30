@@ -84,6 +84,12 @@ if (compteSalles.n === 0) {
 
 // ---- Auth : mot de passe unique partagé + cookie de session (décision figée n° 1) ----
 const sessions = new Map(); // token -> expire
+// audit nov. 2026 (v1.5.24) : purge périodique des sessions expirées (avant : un jeton jamais
+// re-présenté restait en mémoire indéfiniment)
+setInterval(() => {
+    const maintenant = Date.now();
+    for (const [jeton, expire] of sessions) if (expire < maintenant) sessions.delete(jeton);
+}, 10 * 60 * 1000).unref();
 const cookieHeader = (res, token, maxAgeS) => {
     // audit nov. 2026 (v1.5.23) : Secure dès que le serveur écoute en HTTPS
     res.setHeader('Set-Cookie', `gimaweb_session=${token}; HttpOnly; Path=/; Max-Age=${maxAgeS}; SameSite=Lax${TLS_ACTIF ? '; Secure' : ''}`);
@@ -168,6 +174,22 @@ app.use('/api/membres/import', (req, res, next) => {
 }, express.json({ limit: '64mb' }));
 app.use(express.json({ limit: '2mb' }));
 
+// Journal d'audit minimal (audit nov. 2026, v1.5.24) : chaque écriture RÉUSSIE (< 400) sur /api est
+// tracée avec le poste émetteur (IP), l'horodatage et l'opération — jamais le corps ni la query string.
+app.use('/api', (req, res, next) => {
+    if (!['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method)) return next();
+    res.on('finish', () => {
+        if (res.statusCode >= 400) return;
+        try {
+            db.prepare('INSERT INTO audit_log (id, horodatage, poste, methode, route) VALUES (?, ?, ?, ?, ?)')
+                .run(crypto.randomUUID(), new Date().toISOString(), String(req.socket.remoteAddress || ''), req.method, String(req.originalUrl || '').split('?')[0]);
+        } catch (e) {
+            console.error('[gimaweb] journal audit :', e && e.message ? e.message : e);
+        }
+    });
+    next();
+});
+
 app.get('/api/sante', (req, res) => {
     const salleCount = db.prepare('SELECT COUNT(*) AS n FROM rooms').get().n;
     res.json({
@@ -179,6 +201,11 @@ app.get('/api/sante', (req, res) => {
     });
 });
 app.use('/api/auth', auth);
+// Lecture du journal d'audit — garde admin
+app.get('/api/audit', gardeAdmin, (req, res) => {
+    const limite = Math.min(parseInt(req.query.limite, 10) || 100, 500);
+    res.json(db.prepare('SELECT * FROM audit_log ORDER BY horodatage DESC, id DESC LIMIT ?').all(limite));
+});
 // Endpoints métier par phase (docs/CONCEPTION.md §6) — M1a : membres
 app.use('/api', creerApiMembres(db, { sessionValide, notifier: (type, message, severite, details) => notifier(type, message, severite, details) }));
 app.use('/api', creerApiVisites(db));
