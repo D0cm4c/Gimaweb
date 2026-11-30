@@ -488,3 +488,11 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - **Règle perf** : plus de sous-requête corrélée sur `prints` par ligne de `members` — utiliser le JOIN agrégé + `idx_prints_member_paid` (sinon SCAN prints × N membres ; c'était 338 ms sur flot à 2 000 membres).
 - Reste ouvert : transactions sur sync/miroir/locations (point 5), rate-limit connexion + en-têtes (6), validation montants + audit RGPD (7), code mort + `manifest.json` (8), lockfile (9).
 - Version **1.5.21**.
+
+## 🛡️ v1.5.22 — audit robustesse (nov. 2026) : écritures multi-tables atomiques
+
+- **À LIRE PAR LES AUTRES SESSIONS** : touche `server/api-formations.js`, `server/api-bookings.js`, `server/api-locations.js`, `server/api-salles.js`, `tests/m2b-salles.js`, `tests/m7-dom.js` (version), `package.json`, `CHANGELOG.md`, ce fichier. Branche `vibe/transactions-1f14c4`.
+- **Règle** : toute séquence de plusieurs écritures SQLite = `db.transaction(() => { … })()`. C'est maintenant le cas pour : sync formations, inscription (retrait attentes + insert), miroir bookings, traitements bookings (linked/created/auto), CRUD locations, migration des attentes, purge RGPD, suppression membre (déjà fait avant).
+- Note : dans une transaction, une erreur de validation se signale par `throw Object.assign(new Error(msg), { status: 400, expose: true })` → le gestionnaire global v1.5.20 répond 400 JSON propre et tout est rollback.
+- Reste ouvert : rate-limit connexion + en-têtes (6), validation montants + audit RGPD (7), code mort + `manifest.json` (8), lockfile (9).
+- Version **1.5.22**.

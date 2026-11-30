@@ -32,6 +32,9 @@ export const creerApiFormations = (db, { apresSync = null, sessionValide = () =>
 
     const synchroniser = async () => {
         const events = await chargerFormations({ cleMec: cleMecActive() });
+        // audit nov. 2026 (v1.5.22) : la sync est ATOMIQUE — maj/ajouts/retraits/dates/migration/notif
+        // en UNE transaction (avant : un échec en cours de boucle laissait un état partiel)
+        return db.transaction(() => {
         const now = new Date().toISOString();
         const keptIds = [];
         let ajoutees = 0, misesAJour = 0, attributionsAuto = 0;
@@ -104,6 +107,7 @@ export const creerApiFormations = (db, { apresSync = null, sessionValide = () =>
             );
         }
         return { total: events.length, ajoutees, misesAJour, retirees };
+        })();
     };
 
     // Mémoire de sync : 15 min (TTL maquette). let DERNIERE_SYNC ici pour rester simple.
@@ -210,19 +214,22 @@ export const creerApiFormations = (db, { apresSync = null, sessionValide = () =>
         if (!db.prepare('SELECT 1 FROM members WHERE id = ?').get(memberId)) {
             return res.status(404).json({ erreur: 'Membre introuvable.' });
         }
-        // L'inscription retire de la liste d'attente (event_id + attentes génériques du même titre)
-        db.prepare('DELETE FROM waitlist WHERE member_id = ? AND formation_event_id = ?').run(memberId, String(f.event_id || ''));
-        const nt = normaliserTitre(f.title);
-        if (nt && nt.length >= 4) {
-            const generiques = db.prepare('SELECT id, formation_title FROM waitlist WHERE member_id = ? AND formation_event_id IS NULL').all(memberId);
-            for (const g of generiques) {
-                if (normaliserTitre(g.formation_title) === nt) db.prepare('DELETE FROM waitlist WHERE id = ?').run(g.id);
-            }
-        }
         const deja = db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get(f.id, memberId);
         if (deja) return res.status(409).json({ erreur: 'Déjà inscrit.', lien: deja.id });
         const rid = nouvelId('fm');
-        db.prepare('INSERT INTO formations_members (id, formation_id, member_id) VALUES (?, ?, ?)').run(rid, f.id, memberId);
+        // audit nov. 2026 (v1.5.22) : retrait des attentes + insertion = UNE transaction
+        db.transaction(() => {
+            // L'inscription retire de la liste d'attente (event_id + attentes génériques du même titre)
+            db.prepare('DELETE FROM waitlist WHERE member_id = ? AND formation_event_id = ?').run(memberId, String(f.event_id || ''));
+            const nt = normaliserTitre(f.title);
+            if (nt && nt.length >= 4) {
+                const generiques = db.prepare('SELECT id, formation_title FROM waitlist WHERE member_id = ? AND formation_event_id IS NULL').all(memberId);
+                for (const g of generiques) {
+                    if (normaliserTitre(g.formation_title) === nt) db.prepare('DELETE FROM waitlist WHERE id = ?').run(g.id);
+                }
+            }
+            db.prepare('INSERT INTO formations_members (id, formation_id, member_id) VALUES (?, ?, ?)').run(rid, f.id, memberId);
+        })();
         res.status(201).json({ id: rid, formation_id: f.id, member_id: memberId });
     });
 

@@ -231,6 +231,8 @@ export const creerApiSalles = (db, { sessionValide = () => false, notifier = () 
     // Option C (décision EPN) — l'attente survit à la session : les attentes des
     // sessions passées ou disparues deviennent GÉNÉRIQUES (le sujet, sans event_id).
     const migrerAttentesPassees = () => {
+        // audit nov. 2026 (v1.5.22) : la migration des attentes est ATOMIQUE
+        return db.transaction(() => {
         const today = aujourdhui();
         let migrees = 0, supprimees = 0;
         const genericiser = (entree, titre) => {
@@ -264,6 +266,7 @@ export const creerApiSalles = (db, { sessionValide = () => false, notifier = () 
                 'info', { migrees, supprimees });
         }
         return { migrees, supprimees };
+        })();
     };
 
     api.post('/listes-attente/migrer', (req, res) => {

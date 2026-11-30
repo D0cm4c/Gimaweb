@@ -53,6 +53,8 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
     // Les bookings traités et annulés : reset + suppression de l'inscription locale.
     // Les non-traités annulés : ignorés (file de validation non polluée) — décision maquette.
     const appliquerMiroir = () => {
+        // audit nov. 2026 (v1.5.22) : le miroir des annulations est ATOMIQUE
+        return db.transaction(() => {
         const retraits = [];
         const annulesTraites = db.prepare(
             "SELECT * FROM bookings_remote WHERE processed = 1 AND processed_action != 'ignored' AND UPPER(status) IN ('CANCELED', 'CANCELLED', 'TRASH', 'REJECTED')"
@@ -85,6 +87,7 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
             ).run();
         }
         return retraits;
+        })();
     };
 
     // ---- Réception (plugin WP, server-to-server, secret) ----
@@ -142,29 +145,38 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
             if (!memberId) return res.status(400).json({ erreur: 'member_id requis pour linked.' });
             const m = db.prepare('SELECT id, first_name, last_name FROM members WHERE id = ?').get(memberId);
             if (!m) return res.status(404).json({ erreur: 'Membre introuvable.' });
-            const f = inscrireDuBooking(b, memberId);
-            if (!f) {
+            // audit nov. 2026 (v1.5.22) : inscription + maj booking + notification = UNE transaction
+            const f = db.transaction(() => {
+                const form = inscrireDuBooking(b, memberId);
+                if (!form) {
+                    db.prepare('UPDATE bookings_remote SET processed = 1, processed_action = ?, processed_at = ?, local_member_id = ? WHERE id = ?')
+                        .run('ignored', new Date().toISOString(), null, b.id);
+                    notifier('awaiting_validation', `⚠️ Réservation de ${b.first_name} ${b.last_name} ignorée : formation inconnue (n° ${b.event_id}).`, 'warning');
+                    return null;
+                }
                 db.prepare('UPDATE bookings_remote SET processed = 1, processed_action = ?, processed_at = ?, local_member_id = ? WHERE id = ?')
-                    .run('ignored', new Date().toISOString(), null, b.id);
-                notifier('awaiting_validation', `⚠️ Réservation de ${b.first_name} ${b.last_name} ignorée : formation inconnue (n° ${b.event_id}).`, 'warning');
-                return res.json({ action: 'ignored', raison: 'formation inconnue' });
-            }
-            db.prepare('UPDATE bookings_remote SET processed = 1, processed_action = ?, processed_at = ?, local_member_id = ? WHERE id = ?')
-                .run('linked', new Date().toISOString(), memberId, b.id);
-            notifier('auto_link', `🔗 ${m.first_name} ${m.last_name} rattaché·e à « ${f.title} » (validation manuelle).`, 'success', { booking: b.id, member: memberId });
+                    .run('linked', new Date().toISOString(), memberId, b.id);
+                notifier('auto_link', `🔗 ${m.first_name} ${m.last_name} rattaché·e à « ${form.title} » (validation manuelle).`, 'success', { booking: b.id, member: memberId });
+                return form;
+            })();
+            if (!f) return res.json({ action: 'ignored', raison: 'formation inconnue' });
             return res.json({ action: 'linked', member_id: memberId });
         }
         if (action === 'created') {
-            const numero = prochainNumero();
-            const id = nouvelId('mb');
-            db.prepare('INSERT INTO members (id, first_name, last_name, email, start_date, member_no) VALUES (?, ?, ?, ?, ?, ?)')
-                .run(id, b.first_name || '', b.last_name || '', b.email || '', (b.booked_at || '').slice(0, 10), numero);
-            const f = inscrireDuBooking(b, id);
-            db.prepare('UPDATE bookings_remote SET processed = 1, processed_action = ?, processed_at = ?, local_member_id = ? WHERE id = ?')
-                .run('created', new Date().toISOString(), id, b.id);
-            if (f) {
-                notifier('member_created', `➕ Nouveau membre créé : ${b.first_name} ${b.last_name} (#${numero}) et inscrit·e à « ${f.title} ».`, 'success', { booking: b.id, member: id });
-            }
+            // audit nov. 2026 (v1.5.22) : création du membre + inscription + maj booking + notif = UNE transaction
+            const { id, numero } = db.transaction(() => {
+                const num = prochainNumero();
+                const mid = nouvelId('mb');
+                db.prepare('INSERT INTO members (id, first_name, last_name, email, start_date, member_no) VALUES (?, ?, ?, ?, ?, ?)')
+                    .run(mid, b.first_name || '', b.last_name || '', b.email || '', (b.booked_at || '').slice(0, 10), num);
+                const form = inscrireDuBooking(b, mid);
+                db.prepare('UPDATE bookings_remote SET processed = 1, processed_action = ?, processed_at = ?, local_member_id = ? WHERE id = ?')
+                    .run('created', new Date().toISOString(), mid, b.id);
+                if (form) {
+                    notifier('member_created', `➕ Nouveau membre créé : ${b.first_name} ${b.last_name} (#${num}) et inscrit·e à « ${form.title} ».`, 'success', { booking: b.id, member: mid });
+                }
+                return { id: mid, numero: num };
+            })();
             return res.json({ action: 'created', member_id: id, member_no: numero });
         }
         // ignored — silencieux (décision maquette)
@@ -181,19 +193,26 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
         for (const b of queue) {
             const match = matcherMembre(b);
             if (!match.certain || !match.member) continue;
-            const f = inscrireDuBooking(b, match.member.id);
-            if (!f) {
+            // audit nov. 2026 (v1.5.22) : chaque auto-traitement est ATOMIQUE (inscription + maj + notif)
+            const f = db.transaction(() => {
+                const form = inscrireDuBooking(b, match.member.id);
+                if (!form) {
+                    db.prepare('UPDATE bookings_remote SET processed = 1, processed_action = ?, processed_at = ?, local_member_id = ? WHERE id = ?')
+                        .run('ignored', new Date().toISOString(), null, b.id);
+                    notifier('awaiting_validation', `⚠️ Réservation de ${b.first_name} ${b.last_name} ignorée : formation inconnue (n° ${b.event_id}).`, 'warning');
+                    return null;
+                }
                 db.prepare('UPDATE bookings_remote SET processed = 1, processed_action = ?, processed_at = ?, local_member_id = ? WHERE id = ?')
-                    .run('ignored', new Date().toISOString(), null, b.id);
-                notifier('awaiting_validation', `⚠️ Réservation de ${b.first_name} ${b.last_name} ignorée : formation inconnue (n° ${b.event_id}).`, 'warning');
+                    .run('auto_linked', new Date().toISOString(), match.member.id, b.id);
+                notifier('auto_link',
+                    `✅ ${match.member.first_name} ${match.member.last_name} rattaché·e automatiquement à « ${form.title} » (match ${match.method === 'member_no' ? 'n° membre' : 'email'}).`,
+                    'success', { booking: b.id, member: match.member.id, method: match.method });
+                return form;
+            })();
+            if (!f) {
                 resultats.push({ booking: b.id, action: 'ignored', raison: 'formation inconnue' });
                 continue;
             }
-            db.prepare('UPDATE bookings_remote SET processed = 1, processed_action = ?, processed_at = ?, local_member_id = ? WHERE id = ?')
-                .run('auto_linked', new Date().toISOString(), match.member.id, b.id);
-            notifier('auto_link',
-                `✅ ${match.member.first_name} ${match.member.last_name} rattaché·e automatiquement à « ${f.title} » (match ${match.method === 'member_no' ? 'n° membre' : 'email'}).`,
-                'success', { booking: b.id, member: match.member.id, method: match.method });
             resultats.push({ booking: b.id, action: 'auto_linked', member_id: match.member.id, method: match.method });
         }
         res.json({ traites: resultats.length, resultats });

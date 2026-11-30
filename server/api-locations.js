@@ -52,16 +52,19 @@ export const creerApiLocations = (db, { sessionValide = () => false, notifier = 
         if (probleme) return res.status(400).json(probleme);
 
         const id = nouvelId('loc');
-        db.prepare('INSERT INTO locations (id, titre, room_id, animateur, contact, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .run(id, titre, room.id,
-                String(req.body?.animateur || '').trim() || null,
-                String(req.body?.contact || '').trim() || null,
-                String(req.body?.notes || '').trim() || null,
-                new Date().toISOString());
-        const ins = db.prepare('INSERT OR IGNORE INTO location_dates (id, location_id, date, slot, room_id, animateur) VALUES (?, ?, ?, ?, ?, ?)');
-        for (const d of req.body.dates) ins.run(nouvelId('ld'), id, d.date, d.slot, d.room_id ? String(d.room_id) : null, d.animateur ? String(d.animateur).trim() || null : null);
-        notifier('location_creee', `\uD83D\uDD11 Location cr\u00e9\u00e9e : \u00ab ${titre} \u00bb en ${room.name} (${req.body.dates.length} cr\u00e9neau${req.body.dates.length > 1 ? 'x' : ''}).`,
-            'success', JSON.stringify({ location_id: id }));
+        // audit nov. 2026 (v1.5.22) : location + cr\u00e9neaux + notification = UNE transaction
+        db.transaction(() => {
+            db.prepare('INSERT INTO locations (id, titre, room_id, animateur, contact, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+                .run(id, titre, room.id,
+                    String(req.body?.animateur || '').trim() || null,
+                    String(req.body?.contact || '').trim() || null,
+                    String(req.body?.notes || '').trim() || null,
+                    new Date().toISOString());
+            const ins = db.prepare('INSERT OR IGNORE INTO location_dates (id, location_id, date, slot, room_id, animateur) VALUES (?, ?, ?, ?, ?, ?)');
+            for (const d of req.body.dates) ins.run(nouvelId('ld'), id, d.date, d.slot, d.room_id ? String(d.room_id) : null, d.animateur ? String(d.animateur).trim() || null : null);
+            notifier('location_creee', `\uD83D\uDD11 Location cr\u00e9\u00e9e : \u00ab ${titre} \u00bb en ${room.name} (${req.body.dates.length} cr\u00e9neau${req.body.dates.length > 1 ? 'x' : ''}).`,
+                'success', JSON.stringify({ location_id: id }));
+        })();
         res.status(201).json(db.prepare('SELECT * FROM locations WHERE id = ?').get(id));
     });
 
@@ -95,16 +98,19 @@ export const creerApiLocations = (db, { sessionValide = () => false, notifier = 
         }
         // IMPORTANT : une propri\u00e9t\u00e9 pr\u00e9sente (m\u00eame null) = remplacement ; absente = conserv\u00e9e.
         const champ = (nom, ancien) => (req.body && nom in req.body) ? (String(req.body[nom] ?? '').trim() || null) : ancien;
-        db.prepare('UPDATE locations SET titre = ?, room_id = ?, animateur = ?, contact = ?, notes = ? WHERE id = ?')
-            .run(titre, roomId, champ('animateur', l.animateur), champ('contact', l.contact), champ('notes', l.notes), l.id);
-        if (req.body?.dates) {
-            const probleme = validerDates(req.body.dates);
-            if (probleme) return res.status(400).json(probleme);
-            db.prepare('DELETE FROM location_dates WHERE location_id = ?').run(l.id);
-            const ins = db.prepare('INSERT OR IGNORE INTO location_dates (id, location_id, date, slot, room_id, animateur) VALUES (?, ?, ?, ?, ?, ?)');
-            for (const d of req.body.dates) ins.run(nouvelId('ld'), l.id, d.date, d.slot, d.room_id ? String(d.room_id) : null, d.animateur ? String(d.animateur).trim() || null : null);
-        }
-        notifier('location_modifiee', `\uD83D\uDD11 Location modifi\u00e9e : \u00ab ${titre} \u00bb.`, 'info', JSON.stringify({ location_id: l.id }));
+        // audit nov. 2026 (v1.5.22) : maj + remplacement des cr\u00e9neaux + notification = UNE transaction
+        db.transaction(() => {
+            db.prepare('UPDATE locations SET titre = ?, room_id = ?, animateur = ?, contact = ?, notes = ? WHERE id = ?')
+                .run(titre, roomId, champ('animateur', l.animateur), champ('contact', l.contact), champ('notes', l.notes), l.id);
+            if (req.body?.dates) {
+                const probleme = validerDates(req.body.dates);
+                if (probleme) throw Object.assign(new Error(probleme.erreur), { status: 400, expose: true });
+                db.prepare('DELETE FROM location_dates WHERE location_id = ?').run(l.id);
+                const ins = db.prepare('INSERT OR IGNORE INTO location_dates (id, location_id, date, slot, room_id, animateur) VALUES (?, ?, ?, ?, ?, ?)');
+                for (const d of req.body.dates) ins.run(nouvelId('ld'), l.id, d.date, d.slot, d.room_id ? String(d.room_id) : null, d.animateur ? String(d.animateur).trim() || null : null);
+            }
+            notifier('location_modifiee', `\uD83D\uDD11 Location modifi\u00e9e : \u00ab ${titre} \u00bb.`, 'info', JSON.stringify({ location_id: l.id }));
+        })();
         res.json(db.prepare('SELECT * FROM locations WHERE id = ?').get(l.id));
     });
 
@@ -112,9 +118,12 @@ export const creerApiLocations = (db, { sessionValide = () => false, notifier = 
         if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
         const l = db.prepare('SELECT * FROM locations WHERE id = ?').get(req.params.id);
         if (!l) return res.status(404).json({ erreur: 'Location introuvable.' });
-        db.prepare('DELETE FROM location_dates WHERE location_id = ?').run(l.id);
-        db.prepare('DELETE FROM locations WHERE id = ?').run(l.id);
-        notifier('location_supprimee', `\uD83D\uDD11 Location supprim\u00e9e : \u00ab ${l.titre} \u00bb.`, 'warning', JSON.stringify({ location_id: l.id }));
+        // audit nov. 2026 (v1.5.22) : suppression des cr\u00e9neaux + de la location + notif = UNE transaction
+        db.transaction(() => {
+            db.prepare('DELETE FROM location_dates WHERE location_id = ?').run(l.id);
+            db.prepare('DELETE FROM locations WHERE id = ?').run(l.id);
+            notifier('location_supprimee', `\uD83D\uDD11 Location supprim\u00e9e : \u00ab ${l.titre} \u00bb.`, 'warning', JSON.stringify({ location_id: l.id }));
+        })();
         res.status(204).end();
     });
 

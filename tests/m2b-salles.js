@@ -82,6 +82,13 @@ try {
     const datesInvalides = await fetchApi('/api/formations/201/dates', json('PUT', { dates: [{ date: '05/02/2027', slot: 'AM' }] }));
     verifie('dates invalides → 400', datesInvalides.status === 400);
 
+    // audit nov. 2026 (v1.5.22) : PUT dates avec doublon (contrainte UNIQUE) -> rollback complet
+    const avant = await fetchApi('/api/formations/201/dates');
+    const doublon = await fetchApi('/api/formations/201/dates', json('PUT', { dates: [{ date: '2027-03-01', slot: 'AM' }, { date: '2027-03-01', slot: 'AM' }] }));
+    const apres = await fetchApi('/api/formations/201/dates');
+    verifie('PUT dates en double → 500 JSON (pas de stack HTML)', doublon.status === 500 && doublon.body && typeof doublon.body.erreur === 'string', { status: doublon.status, body: doublon.body });
+    verifie('rollback : dates inchangées après l’échec', JSON.stringify(apres.body) === JSON.stringify(avant.body) && avant.body.length === 3, { avant: avant.body, apres: apres.body });
+
     const planning = await fetchApi('/api/salles/planning?mois=2027-02');
     verifie('planning février → 3 occupations', planning.status === 200 && planning.body.length === 3, planning.body.length);
     const planningVide = await fetchApi('/api/salles/planning?mois=2027-03');

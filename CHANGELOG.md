@@ -231,3 +231,11 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **`GET /api/agregats/flot`** : le top débiteurs (`impTop`) passe de 3 sous-requêtes corrélées (SCAN complet de `prints` × chaque membre) à un `JOIN` sur sous-requête agrégée `GROUP BY member_id`. Mesuré en bac à sable (2 000 membres / 6 000 visites / 2 500 impressions, médiane de 5) : **341 ms → 5,7 ms (−98 %)**.
 - **`GET /api/membres`** : `print_balance` en `LEFT JOIN` agrégé au lieu d'une sous-requête corrélée par membre. Mesuré : **147 ms → 17,9 ms (−88 %)**, volume identique (871 Ko) ; `EXPLAIN QUERY PLAN` confirme `SEARCH p USING INDEX idx_prints_member_paid` (plus de `SCAN prints`).
 - Tests m5c : +5 vérifications (top débiteurs Bob 0,60 € / Alice 0,10 €, total 0,70 €, `print_balance` agrégé dans la liste, index présent, `EXPLAIN QUERY PLAN` sur l'index sans `SCAN prints`). Version 1.5.21.
+
+## v1.5.22 — audit robustesse (nov. 2026) : toutes les écritures multi-tables passent en transaction
+- **`synchroniser()`** (`api-formations.js`) : maj/ajouts/retraits de formations + dates + migration des attentes + notification = UNE transaction (avant : état partiel possible en cas d'échec en cours de boucle).
+- **Inscriptions** (`POST /formations/:id/inscrits`) : le contrôle « déjà inscrit » (409) est fait AVANT toute écriture, puis retrait des attentes + insertion en une transaction.
+- **Bookings** (`api-bookings.js`) : `appliquerMiroir()` (désinscriptions auto des annulations), traitement manuel `linked`/`created`, et chaque auto-traitement de `traitement-automatique` = chacun une transaction.
+- **Locations** (`api-locations.js`) : création (location + créneaux + notif), modification (maj + remplacement des créneaux + notif, avec validation des dates rejetée en 400 via le gestionnaire global), suppression = transactions.
+- **`migrerAttentesPassees`** (`api-salles.js`) : transaction.
+- Test m2b : +2 vérifications (PUT dates avec doublon → 500 JSON sans stack + rollback : dates inchangées). Version 1.5.22.
