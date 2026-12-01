@@ -205,6 +205,26 @@
         },
         traitementAutomatiqueBookings: function () { return POST('/api/bookings/traitement-automatique'); },
 
+        // ---- Calendrier Nextcloud (CalDAV, lecture seule, multi-calendriers) ----
+        getCalendrierConfig: function () { return GET('/api/calendrier/config'); },
+        putCalendrierConfig: function (cfg) { return PUT('/api/calendrier/config', cfg || {}); },
+        decouvrirCalendriers: function () { return POST('/api/calendrier/decouvrir'); },
+        syncCalendrier: function () { return POST('/api/calendrier/sync'); },
+        listCalendrierEvenements: function (opts) {
+            opts = opts || {};
+            var q = [];
+            if (opts.filtre) q.push('filtre=' + encodeURIComponent(opts.filtre));
+            if (opts.calendrier) q.push('calendrier=' + encodeURIComponent(opts.calendrier));
+            if (opts.du) q.push('du=' + encodeURIComponent(opts.du));
+            if (opts.au) q.push('au=' + encodeURIComponent(opts.au));
+            return GET('/api/calendrier/evenements' + (q.length ? '?' + q.join('&') : ''));
+        },
+        getCalendrierEvenement: function (uid) { return GET('/api/calendrier/evenements/' + encodeURIComponent(uid)); },
+        traiterCalendrierEvenement: function (uid, corps) {
+            return PUT('/api/calendrier/evenements/' + encodeURIComponent(uid) + '/traiter', corps || {});
+        },
+        calConflits: function (roomId, dates) { return POST('/api/calendrier/conflits', { room_id: roomId, dates: dates }); },
+
         // ---- Suggestions ----
         addSuggestion: function (message, page, author) {
             return POST('/api/suggestions', { message: message, page: page || null, author: author || null });

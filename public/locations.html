@@ -25,7 +25,8 @@
                     <button class="seg-btn" data-period="all">Toutes</button>
                 </div>
             </div>
-            <div class="filter-group" style="margin-left:auto;">
+            <div class="filter-group" style="margin-left:auto;display:flex;gap:0.6rem;">
+                <button class="btn btn-secondary" id="calOpenBtn">📅 Calendrier Nextcloud<span class="nav-badge" id="calBadge" hidden></span></button>
                 <button class="btn btn-primary" id="newLocationBtn">🔑 Nouvelle location</button>
             </div>
         </section>
@@ -97,6 +98,25 @@
             </div>
         </div>
 
+        <!-- Modale : revue des événements du calendrier Nextcloud (v1.6.0) -->
+        <div class="modal-overlay" id="calModal" hidden>
+            <div class="modal" role="dialog" aria-modal="true" aria-labelledby="calModalTitle" style="max-width:760px;max-height:85vh;overflow:auto;">
+                <h3 id="calModalTitle">📅 Calendrier Nextcloud — revue des événements</h3>
+                <p class="form-hint">Synchronise les calendriers actifs (carte « Calendrier Nextcloud » de Paramètres), puis passe en revue les événements <strong>un par un</strong> : marque ceux qui sont des <strong>locations de salles</strong> (elles entrent dans le planning et la détection de conflits) ou ignore-les. Une annulation côté Nextcloud retire automatiquement la location créée (notifiée).</p>
+                <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;margin-bottom:0.7rem;">
+                    <button type="button" class="btn btn-primary btn-small" id="calSyncBtn">🔄 Synchroniser</button>
+                    <select id="calFiltreCal" aria-label="Filtrer par calendrier" style="max-width:220px;">
+                        <option value="">Tous les calendriers</option>
+                    </select>
+                    <span class="form-hint" id="calSyncStatus" style="margin:0;"></span>
+                </div>
+                <div id="calQueue" class="checkin-results"></div>
+                <div class="modal-actions" style="display:flex;gap:0.7rem;justify-content:flex-end;margin-top:0.7rem;">
+                    <button type="button" class="btn btn-secondary" id="calCloseBtn">Fermer</button>
+                </div>
+            </div>
+        </div>
+
         <footer class="app-footer" style="margin-top:2rem;">
             <p>© 2024 Atelier du Web — Espace Public Numérique de Saint-Gilles — <a href="https://atelierduweb.be">atelierduweb.be</a></p>
         </footer>
@@ -107,13 +127,13 @@
     <script src="layout.js?v=12"></script>
     <script src="escape.js?v=1"></script>
     <script src="auth.js?v=4"></script>
-    <script src="adw-client.js?v=4"></script>
+    <script src="adw-client.js?v=5"></script>
     <script src="theme.js?v=15"></script>
     <script src="nav.js?v=2"></script>
     <script src="openstatus.js?v=3"></script>
     <script src="notifications.js?v=7"></script>
     <script src="suggestions.js?v=2"></script>
     <script src="globalsearch.js?v=3"></script>
-    <script src="page-locations.js?v=4"></script>
+    <script src="page-locations.js?v=5"></script>
 </body>
 </html>

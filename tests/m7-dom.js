@@ -29,13 +29,36 @@ const mock = http.createServer((req, res) => {
         '301': { labels: [], location: 'GS - Atelier du web', organizer: 'Nadia Franchi' },
         '307': { labels: [], location: 'PS - Atelier du web' }
     }));
-    else { res.statusCode = 404; res.end('{}'); }
+    else if (req.method === 'PROPFIND' && req.url === '/remote.php/dav/calendars/adw/') {
+        // v1.6.0 : découverte CalDAV (1 calendrier « Locations »)
+        res.statusCode = 207;
+        res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+        res.end(`<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:response><D:href>/remote.php/dav/calendars/adw/</D:href><D:propstat><D:prop><D:displayname>adw</D:displayname><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response><D:response><D:href>/remote.php/dav/calendars/adw/locations/</D:href><D:propstat><D:prop><D:displayname>Locations</D:displayname><D:resourcetype><D:collection/><C:calendar/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`);
+    } else if (req.method === 'REPORT' && req.url.startsWith('/remote.php/dav/calendars/adw/')) {
+        // v1.6.0 : un événement « location » (Grande salle, 10 juin 2027 matin)
+        res.statusCode = 207;
+        res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+        res.end(`<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:response><D:href>/remote.php/dav/calendars/adw/locations/dom-001.ics</D:href><D:propstat><D:prop><D:getetag>"e1"</D:getetag><C:calendar-data><![CDATA[BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//GimawebTest//FR
+BEGIN:VEVENT
+UID:dom-001@nextcloud
+SUMMARY:Location DOM test
+DTSTART;TZID=Europe/Brussels:20270610T093000
+DTEND;TZID=Europe/Brussels:20270610T123000
+LOCATION:Grande salle
+ORGANIZER;CN=Jean Dupont:mailto:jean@asbl.example
+STATUS:CONFIRMED
+END:VEVENT
+END:VCALENDAR]]></C:calendar-data></D:prop></D:propstat></D:response></D:multistatus>`);
+    } else { res.statusCode = 404; res.end('{}'); }
 });
 await new Promise((r) => mock.listen(32993, '127.0.0.1', r));
 
 const srv = spawn('node', ['server/serveur.js'], {
     env: { ...process.env, DB_PATH: 'data-tests/gimaweb-m7-dom.db', PORT: '32136', ADMIN_HASH_SHA256: hash,
-        WP_BASE: 'http://127.0.0.1:32993/wp-json/wp/v2', ADW_LABELS_URL: 'http://127.0.0.1:32993/plugin-labels' },
+        WP_BASE: 'http://127.0.0.1:32993/wp-json/wp/v2', ADW_LABELS_URL: 'http://127.0.0.1:32993/plugin-labels',
+        NEXTCLOUD_USER: 'adw', NEXTCLOUD_PASS: 'app-pass-dom' },
     stdio: ['ignore', 'pipe', 'pipe']
 });
 let erreursServeur = '';
@@ -826,6 +849,74 @@ if (pass2) {
     verifie('re-déverrouillage : modale d\u2019import à nouveau visible', importModal && !importModal.hidden);
 }
 
+
+// ---- 1quinziemes) v1.6.0 M11b : intégration calendrier Nextcloud — carte Paramètres + modale Locations (E2E DOM)
+{
+    const co = await fetch(`${origine}/api/auth/connexion`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'chantier' }) });
+    etatCookies.value = (co.headers.get('set-cookie') || '').split(';')[0];
+    const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+    async function deverrouiller(w) {
+        const pass = w.document.querySelector('#adw-auth-form input[type="password"]');
+        if (pass) {
+            pass.value = 'chantier';
+            pass.closest('form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+            await attendre(900);
+        }
+    }
+
+    // --- Paramètres : poser le home via l'URL CalDAV d'un calendrier, découvrir, sélectionner ---
+    const { errors: erreursP2, window: wp3 } = await chargerPage('parametres.html');
+    await attendre(900);
+    verifie('parametres.html : carte Calendrier Nextcloud présente (champs + boutons)', Boolean(
+        wp3.document.getElementById('calHomeUrl') && wp3.document.getElementById('calSaveBtn') &&
+        wp3.document.getElementById('calClearBtn') && wp3.document.getElementById('calDiscoverBtn') &&
+        wp3.document.getElementById('calList') && wp3.document.getElementById('calStatus')));
+    verifie('parametres.html : aucune erreur JS', erreursP2.length === 0, erreursP2.join(' | '));
+    wp3.document.getElementById('calHomeUrl').value = 'http://127.0.0.1:32993/remote.php/dav/calendars/adw/locations/';
+    wp3.document.getElementById('calSaveBtn').click();
+    await attendre(700);
+    const statutCal = wp3.document.getElementById('calStatus').textContent;
+    verifie('carte : home enregistré (normalisé depuis l’URL d’un calendrier), affiché masqué', /enregistré/.test(statutCal) && !statutCal.includes('32993'), statutCal);
+    wp3.document.getElementById('calDiscoverBtn').click();
+    await attendre(900);
+    const checks = [...wp3.document.querySelectorAll('.cal-check')];
+    verifie('découverte : 1 calendrier « Locations » listé, coché (actif par défaut)', checks.length === 1 && checks[0].getAttribute('data-cal-nom') === 'Locations' && checks[0].checked, checks.map((c) => c.getAttribute('data-cal-nom')).join(','));
+    const saveActifs = wp3.document.getElementById('calSaveActifsBtn');
+    verifie('bouton « Enregistrer la sélection » rendu', Boolean(saveActifs));
+    if (saveActifs) { saveActifs.click(); await attendre(700); }
+    verifie('sélection enregistrée (statut)', /Sélection enregistrée/.test(wp3.document.getElementById('calStatus').textContent), wp3.document.getElementById('calStatus').textContent);
+
+    // --- Locations : modale de revue, sync, « marquer comme location » ---
+    const { errors: erreursL, window: wl } = await chargerPage('locations.html');
+    await attendre(900);
+    verifie('locations.html : bouton « Calendrier Nextcloud » + modale présents', Boolean(wl.document.getElementById('calOpenBtn') && wl.document.getElementById('calModal') && wl.document.getElementById('calQueue') && wl.document.getElementById('calSyncBtn')));
+    wl.document.getElementById('calOpenBtn').click();
+    await attendre(600);
+    await deverrouiller(wl); // la modale de mot de passe s'ouvre (1er accès), on la valide
+    await attendre(900);
+    verifie('modale calendrier ouverte après déverrouillage', wl.document.getElementById('calModal').hidden === false);
+    wl.document.getElementById('calSyncBtn').click();
+    await attendre(1500);
+    verifie('sync DOM : statut affiché (1 événement ajouté)', /ajout/.test(wl.document.getElementById('calSyncStatus').textContent), wl.document.getElementById('calSyncStatus').textContent);
+    const item = wl.document.querySelector('#calQueue .checkin-item');
+    verifie('file de revue : 1 événement rendu (titre + calendrier)', Boolean(item) && item.textContent.includes('Location DOM test') && item.textContent.includes('Locations'), item && item.textContent.slice(0, 120));
+    verifie('badge « à revue » = 1 sur le bouton', wl.document.getElementById('calBadge').textContent === '1' && wl.document.getElementById('calBadge').hidden === false, wl.document.getElementById('calBadge').textContent);
+    const btnLoc = item && item.querySelector('[data-cal-loc]');
+    verifie('bouton « Marquer comme location » présent', Boolean(btnLoc));
+    btnLoc.click();
+    await attendre(600);
+    const form = item.querySelector('[data-cal-form]');
+    const sel = form && form.querySelector('[data-cal-salle]');
+    verifie('formulaire ouvert, salle pré-sélectionnée « Grande salle » depuis LOCATION', Boolean(form && !form.hidden) && sel && sel.value === 'room-grande', sel && sel.value);
+    verifie('aperçu conflits : aucun conflit (créneau libre)', /aucun conflit/i.test(form.querySelector('[data-cal-hint]').textContent), form.querySelector('[data-cal-hint]').textContent);
+    form.querySelector('[data-cal-creer]').click();
+    await attendre(1200);
+    const locs = await (await fetch(`${origine}/api/locations`, { headers: { Cookie: etatCookies.value } })).json();
+    const locDom = locs.find((l) => l.calendar_uid === 'dom-001@nextcloud');
+    verifie('location créée via la modale (liée calendar_uid)', Boolean(locDom) && locDom.titre.includes('DOM test'), JSON.stringify(locs.map((l) => l.calendar_uid)));
+    verifie('file de revue vidée après traitement', wl.document.querySelectorAll('#calQueue .checkin-item').length === 0);
+    verifie('locations.html : aucune erreur JS', erreursL.length === 0, erreursL.join(' | '));
+}
 
 // fichier XML (comme un file input) : preview
 const xml = '<dataroot><Tbl_Membres><Num_id>9001</Num_id><Nom>Testdom</Nom><Pr_x00E9_nom>Vera</Pr_x00E9_nom></Tbl_Membres></dataroot>';
