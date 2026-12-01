@@ -17,8 +17,6 @@ const nouvelId = (p) => `${p}-${Date.now().toString(36)}${crypto.randomBytes(3).
 const RE_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CLE_HOME = 'nextcloud_calendars_home';
 const CLE_ACTIFS = 'nextcloud_calendars_actifs';
-const CLE_USER = 'nextcloud_user';
-const CLE_PASS = 'nextcloud_pass';
 
 // Reconstruit un objet "événement" depuis une ligne calendar_events (pour les créneaux proposés)
 const evDepuisLigne = (r) => ({
@@ -49,26 +47,14 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
             return Array.isArray(v) ? v.map(String) : null;
         } catch { return null; }
     };
-    // Identifiants CalDAV : .env (NEXTCLOUD_USER/NEXTCLOUD_PASS) prioritaire, sinon la carte
-    // Paramètres (table settings — même stockage masqué que la clé MEC, jamais renvoyée en clair).
-    const identifiants = () => ({
-        user: (process.env.NEXTCLOUD_USER || '').trim() || getSetting(CLE_USER),
-        pass: (process.env.NEXTCLOUD_PASS || '') !== '' ? process.env.NEXTCLOUD_PASS : getSetting(CLE_PASS)
-    });
+    const identifiants = () => ({ user: (process.env.NEXTCLOUD_USER || '').trim(), pass: process.env.NEXTCLOUD_PASS || '' });
     const identifiantsOk = () => Boolean(identifiants().user && identifiants().pass);
+    // État des identifiants EN LECTURE SEULE (ils vivent uniquement dans le .env du serveur —
+    // la carte Paramètres règle la connexion CalDAV (URL), elle ne propose PAS de login).
     const etatCreds = () => {
-        const envUser = (process.env.NEXTCLOUD_USER || '').trim();
-        const envPass = process.env.NEXTCLOUD_PASS || '';
-        const sUser = getSetting(CLE_USER);
-        const sPass = getSetting(CLE_PASS);
-        const source = (envUser && envPass) ? 'env' : (sUser || sPass) ? 'settings' : null;
-        return {
-            source,
-            user: envUser || sUser || '',
-            userPresente: Boolean(envUser || sUser),
-            passPresente: Boolean(envPass || sPass),
-            passMasquee: (envPass || sPass) ? '••••••••' : ''
-        };
+        const u = (process.env.NEXTCLOUD_USER || '').trim();
+        const p = process.env.NEXTCLOUD_PASS || '';
+        return { source: (u && p) ? 'env' : null, userPresente: Boolean(u), passPresente: Boolean(p) };
     };
 
     const validerDates = (dates) => {
@@ -138,19 +124,8 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
                 return res.status(400).json({ erreur: 'actifs : liste de noms de calendriers (strings), ou null pour « tous ».' });
             }
         }
-        // Identifiants saisis dans la carte Paramètres : champ vide = effacé, absent = conservé
-        if ('user' in (req.body || {})) {
-            const u = String(req.body.user ?? '').trim().slice(0, 100);
-            if (u === '') delSetting(CLE_USER); else setSetting(CLE_USER, u);
-        }
-        if ('pass' in (req.body || {})) {
-            const p = String(req.body.pass ?? '');
-            if (p === '') delSetting(CLE_PASS);
-            else if (p.length > 200) return res.status(400).json({ erreur: 'pass : 200 caractères max.' });
-            else setSetting(CLE_PASS, p);
-        }
-        notifier('info', `📅 Calendrier Nextcloud ${homeActive() ? 'configuré (' + masquer(homeActive()) + ')' : 'déconfiguré'} — identifiants ${etatCreds().source === 'env' ? 'via .env' : etatCreds().passPresente ? 'enregistrés (carte Paramètres)' : 'MANQUANTS'}.`, 'info');
-        res.json({ homePresente: Boolean(homeActive()), homeMasquee: masquer(homeActive()), actifs: actifsSelectionnes(), creds: etatCreds() });
+        notifier('info', `📅 Calendrier Nextcloud ${homeActive() ? 'configuré (' + masquer(homeActive()) + ')' : 'déconfiguré'} — découverte PROPFIND + sélection des calendriers actifs.`, 'info');
+        res.json({ homePresente: Boolean(homeActive()), homeMasquee: masquer(homeActive()), actifs: actifsSelectionnes() });
     });
 
     // ---- Découverte : liste les calendriers du compte (garde admin) ----
@@ -158,7 +133,7 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
         if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
         const home = homeActive();
         if (!home) return res.status(400).json({ erreur: 'Home CalDAV non configuré — carte « Calendrier Nextcloud » de la page Paramètres.' });
-        if (!identifiantsOk()) return res.status(503).json({ erreur: 'Identifiants Nextcloud manquants — saisis-les dans la carte « Calendrier Nextcloud » (Paramètres) ou pose NEXTCLOUD_USER / NEXTCLOUD_PASS dans le .env.' });
+        if (!identifiantsOk()) return res.status(503).json({ erreur: 'NEXTCLOUD_USER / NEXTCLOUD_PASS non configurés dans le .env du serveur.' });
         try {
             const { user, pass } = identifiants();
             const decouverts = await decouvrirCalendriers({ homeUrl: home, user, pass });
@@ -179,7 +154,7 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
         try {
             const home = homeActive();
             if (!home) return res.status(400).json({ erreur: 'Home CalDAV non configuré — carte « Calendrier Nextcloud » de la page Paramètres.' });
-            if (!identifiantsOk()) return res.status(503).json({ erreur: 'Identifiants Nextcloud manquants — saisis-les dans la carte « Calendrier Nextcloud » (Paramètres) ou pose NEXTCLOUD_USER / NEXTCLOUD_PASS dans le .env.' });
+            if (!identifiantsOk()) return res.status(503).json({ erreur: 'NEXTCLOUD_USER / NEXTCLOUD_PASS non configurés dans le .env du serveur.' });
             const { user, pass } = identifiants();
             const decouverts = await decouvrirCalendriers({ homeUrl: home, user, pass });
             const actifs = actifsSelectionnes();

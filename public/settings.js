@@ -195,14 +195,12 @@
     // L'URL n'est jamais renvoyée en clair par l'API (masquée) — on ne la réaffiche pas.
     function initCalendrier() {
         var input = document.getElementById('calHomeUrl');
-        var userInput = document.getElementById('calUser');
-        var passInput = document.getElementById('calPass');
         var saveBtn = document.getElementById('calSaveBtn');
         var clearBtn = document.getElementById('calClearBtn');
         var discoverBtn = document.getElementById('calDiscoverBtn');
         var listEl = document.getElementById('calList');
         var statusEl = document.getElementById('calStatus');
-        if (!input || !userInput || !passInput || !saveBtn || !clearBtn || !discoverBtn || !listEl || !statusEl) return;
+        if (!input || !saveBtn || !clearBtn || !discoverBtn || !listEl || !statusEl) return;
         if (!window.ADWDatabase) return;
 
         function setStatus(msg) { statusEl.textContent = msg; }
@@ -255,56 +253,42 @@
             listEl.appendChild(saveSel);
         }
 
-        function credsTxt(creds) {
-            if (!creds || !creds.source) return '⚠️ identifiants MANQUANTS — saisis utilisateur + mot de passe d’application ci-dessus.';
-            return 'identifiants : ' + (creds.user || '—') + ' (' + (creds.source === 'env' ? '.env' : 'carte') + ')' + (creds.passPresente ? ', mot de passe ' + creds.passMasquee : ' — MOT DE PASSE MANQUANT ⚠️');
-        }
-
         function rafraichir() {
             window.ADWDatabase.getCalendrierConfig().then(function (etat) {
                 if (!etat) { setStatus('⚠️ Session admin requise pour lire l’état du calendrier.'); return; }
                 input.value = '';
-                passInput.value = '';
                 renderList(etat.calendriers);
+                var credsTxt = etat.creds && etat.creds.source === 'env'
+                    ? 'identifiants : .env ✓'
+                    : '⚠️ identifiants MANQUANTS — NEXTCLOUD_USER / NEXTCLOUD_PASS dans le .env du serveur (pas de login ici : cette carte règle la connexion CalDAV).';
                 if (etat.homePresente) {
-                    setStatus('✓ Home CalDAV enregistré (' + etat.homeMasquee + ') — ' + credsTxt(etat.creds) + ' — ' +
+                    setStatus('✓ Home CalDAV enregistré (' + etat.homeMasquee + ') — ' + credsTxt + ' — ' +
                         (etat.calendriers && etat.calendriers.length ? etat.calendriers.filter(function (c) { return c.actif; }).length + ' calendrier(s) actif(s) sur ' + etat.calendriers.length + '.' : 'aucun calendrier découvert pour l’instant.') +
                         (etat.derniereSync ? ' Dernière sync : ' + etat.derniereSync.slice(0, 19).replace('T', ' ') + '.' : ''));
                 } else {
-                    setStatus('Aucun home CalDAV posé — ' + credsTxt(etat.creds) + ' Colle l’URL CalDAV d’un calendrier, puis « Découvrir les calendriers ».');
+                    setStatus('Aucun home CalDAV posé — ' + credsTxt + ' Colle l’URL CalDAV d’un calendrier, puis « Découvrir les calendriers ».');
                 }
             }).catch(function () { setStatus('⚠️ Serveur injoignable.'); });
         }
 
         saveBtn.addEventListener('click', function () {
-            // Enregistrer = ce qui est rempli (vide = on conserve l'existant côté serveur)
-            var corps = {};
-            var home = (input.value || '').trim();
-            var user = (userInput.value || '').trim();
-            var pass = passInput.value || '';
-            if (home) corps.home_url = home;
-            if (user) corps.user = user;
-            if (pass) corps.pass = pass;
-            if (!Object.keys(corps).length) { input.focus(); setStatus('Remplis au moins un champ (home, utilisateur ou mot de passe) — « Effacer » pour tout vider.'); return; }
+            var val = (input.value || '').trim();
+            if (!val) { input.focus(); setStatus('Colle d’abord l’URL CalDAV d’un calendrier dans le champ.'); return; }
             saveBtn.disabled = true;
-            window.ADWDatabase.putCalendrierConfig(corps).then(function (etat) {
+            window.ADWDatabase.putCalendrierConfig({ home_url: val }).then(function (etat) {
                 input.value = '';
-                userInput.value = '';
-                passInput.value = '';
-                setStatus('✓ Enregistré (' + (etat.homeMasquee || 'home inchangé') + ') — ' + credsTxt(etat.creds) + ' — lance « Découvrir les calendriers ».');
+                setStatus(etat.homePresente ? '✓ Home enregistré (' + etat.homeMasquee + ') — lance « Découvrir les calendriers ».' : 'Home effacé.');
                 rafraichir();
             }).catch(function (r) {
-                setStatus(r && r.status === 400 ? '⚠️ Valeur invalide — voir l’exemple au-dessus.' : (r && r.status === 401 ? '⚠️ Session admin requise.' : '⚠️ Enregistrement refusé.'));
+                setStatus(r && r.status === 400 ? '⚠️ URL invalide — voir l’exemple au-dessus.' : (r && r.status === 401 ? '⚠️ Session admin requise.' : '⚠️ Enregistrement refusé.'));
             }).then(function () { saveBtn.disabled = false; });
         });
 
         clearBtn.addEventListener('click', function () {
-            window.ADWDatabase.putCalendrierConfig({ home_url: '', user: '', pass: '' }).then(function () {
+            window.ADWDatabase.putCalendrierConfig({ home_url: '' }).then(function () {
                 input.value = '';
-                userInput.value = '';
-                passInput.value = '';
                 renderList([]);
-                setStatus('Configuration calendrier effacée (home + identifiants) — la sync est désactivée.');
+                setStatus('Home CalDAV effacé — la sync calendrier est désactivée.');
             }).catch(function () { setStatus('⚠️ Serveur injoignable.'); });
         });
 
@@ -317,7 +301,7 @@
                     ? '✓ ' + res.calendriers.length + ' calendrier(s) découvert(s) — coche les actifs puis « Enregistrer la sélection ».'
                     : 'Aucun calendrier trouvé sur ce compte (vérifie l’URL et les identifiants .env).');
             }).catch(function (r) {
-                setStatus(r && r.status === 503 ? '⚠️ Identifiants manquants — saisis utilisateur + mot de passe d’application dans la carte (ou .env du serveur).'
+                setStatus(r && r.status === 503 ? '⚠️ NEXTCLOUD_USER / NEXTCLOUD_PASS manquants dans le .env du serveur.'
                     : r && r.status === 400 ? '⚠️ Pose d’abord le home CalDAV (Enregistrer).'
                     : '⚠️ Découverte impossible (Nextcloud injoignable ou identifiants refusés ?).');
             }).then(function () { discoverBtn.disabled = false; });

@@ -57,7 +57,8 @@ await new Promise((r) => mock.listen(32993, '127.0.0.1', r));
 
 const srv = spawn('node', ['server/serveur.js'], {
     env: { ...process.env, DB_PATH: 'data-tests/gimaweb-m7-dom.db', PORT: '32136', ADMIN_HASH_SHA256: hash,
-        WP_BASE: 'http://127.0.0.1:32993/wp-json/wp/v2', ADW_LABELS_URL: 'http://127.0.0.1:32993/plugin-labels' },
+        WP_BASE: 'http://127.0.0.1:32993/wp-json/wp/v2', ADW_LABELS_URL: 'http://127.0.0.1:32993/plugin-labels',
+        NEXTCLOUD_USER: 'adw', NEXTCLOUD_PASS: 'app-pass-dom' },
     stdio: ['ignore', 'pipe', 'pipe']
 });
 let erreursServeur = '';
@@ -871,20 +872,16 @@ if (pass2) {
         wp3.document.getElementById('calClearBtn') && wp3.document.getElementById('calDiscoverBtn') &&
         wp3.document.getElementById('calList') && wp3.document.getElementById('calStatus')));
     const miseEnRoute = wp3.document.getElementById('calMiseEnRoute');
-    const noteCarte = wp3.document.querySelector('.settings-card[aria-labelledby="calTitle"] .settings-note');
-    verifie('carte : mise en route affichée (4 étapes : identifiants, lien CalDAV, découverte, Locations→sync)', Boolean(miseEnRoute) && miseEnRoute.querySelectorAll('li').length === 4 && miseEnRoute.textContent.includes('mot de passe') && miseEnRoute.textContent.includes('Synchroniser'), miseEnRoute && miseEnRoute.textContent.slice(0, 80));
-    verifie('carte : la note rappelle le .env prioritaire (NEXTCLOUD_USER/NEXTCLOUD_PASS)', Boolean(noteCarte) && noteCarte.textContent.includes('NEXTCLOUD_USER') && noteCarte.textContent.includes('.env'), noteCarte && noteCarte.textContent.slice(0, 80));
+    verifie('carte : mise en route affichée (4 étapes : .env, lien CalDAV, découverte, Locations→sync)', Boolean(miseEnRoute) && miseEnRoute.querySelectorAll('li').length === 4 && miseEnRoute.textContent.includes('NEXTCLOUD_USER') && miseEnRoute.textContent.includes('Synchroniser'), miseEnRoute && miseEnRoute.textContent.slice(0, 80));
     verifie('parametres.html : aucune erreur JS', erreursP2.length === 0, erreursP2.join(' | '));
     wp3.document.getElementById('calHomeUrl').value = 'http://127.0.0.1:32993/remote.php/dav/calendars/adw/locations/';
-    wp3.document.getElementById('calUser').value = 'adw';
-    wp3.document.getElementById('calPass').value = 'app-pass-dom';
     wp3.document.getElementById('calSaveBtn').click();
     await attendre(700);
     const statutCal = wp3.document.getElementById('calStatus').textContent;
-    verifie('carte : home enregistré (normalisé depuis l’URL d’un calendrier), affiché masqué', /enregistré/i.test(statutCal) && !statutCal.includes('32993'), statutCal);
-    verifie('carte : connexion Nextcloud depuis la page (user adw, mot de passe masqué ••••)', /identifiants : adw \(carte\), mot de passe •+/.test(statutCal) && !statutCal.includes('app-pass-dom'), statutCal);
-    const cfgApi = await (await fetch(`${origine}/api/calendrier/config`, { headers: { Cookie: etatCookies.value } })).json();
-    verifie('API config : creds source=settings, pass jamais renvoyé en clair', cfgApi.creds.source === 'settings' && cfgApi.creds.user === 'adw' && cfgApi.creds.passPresente === true && !JSON.stringify(cfgApi).includes('app-pass-dom'), cfgApi.creds);
+    verifie('carte : home enregistré (normalisé depuis l’URL d’un calendrier), affiché masqué', /enregistré/.test(statutCal) && !statutCal.includes('32993'), statutCal);
+    verifie('carte : statut identifiants en lecture seule (.env ✓, aucun champ login)', /identifiants : \.env ✓/.test(statutCal) && !wp3.document.getElementById('calPass') && !wp3.document.getElementById('calUser'), statutCal);
+    const cfgApiRO = await (await fetch(`${origine}/api/calendrier/config`, { headers: { Cookie: etatCookies.value } })).json();
+    verifie('API config : creds read-only (source env), aucun mot de passe renvoyé', cfgApiRO.creds && cfgApiRO.creds.source === 'env' && !('pass' in cfgApiRO.creds) && !JSON.stringify(cfgApiRO).includes('app-pass'), cfgApiRO.creds);
     wp3.document.getElementById('calDiscoverBtn').click();
     await attendre(900);
     const checks = [...wp3.document.querySelectorAll('.cal-check')];

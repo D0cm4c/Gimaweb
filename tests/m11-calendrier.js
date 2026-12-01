@@ -110,8 +110,8 @@ const mock = http.createServer((req, res) => {
 await new Promise((r) => mock.listen(32996, '127.0.0.1', r));
 
 const srv = spawn('node', ['server/serveur.js'], {
-    // v1.6.0 : PAS de NEXTCLOUD_* en env ici — les identifiants passent par la config (carte Paramètres)
     env: { ...process.env, DB_PATH: 'data-tests/gimaweb-m11-calendrier.db', PORT: '32139', ADMIN_HASH_SHA256: hash,
+        NEXTCLOUD_USER: 'adw', NEXTCLOUD_PASS: MOT_DE_PASSE_APP,
         WP_BASE: 'http://127.0.0.1:32996/wp-json/wp/v2', ADW_LABELS_URL: 'http://127.0.0.1:32996/inconnu', ADW_RSS_URL: 'http://127.0.0.1:32996/feed/' },
     stdio: ['ignore', 'pipe', 'pipe']
 });
@@ -149,17 +149,9 @@ try {
     verifie('PUT home_url non http → 400', (await fetchApi('/api/calendrier/config', avecCookie(cookie, json('PUT', { home_url: 'ftp://x' })))).status === 400);
     verifie('PUT home_url sans /calendars/<user> → 400', (await fetchApi('/api/calendrier/config', avecCookie(cookie, json('PUT', { home_url: 'http://127.0.0.1:32996/remote.php/dav' })))).status === 400);
 
-    // ---- Pose home + identifiants via la config (ce que fait la carte Paramètres) ----
-    verifie('sync sans identifiants → 503 (message carte Paramètres)', (await fetchApi('/api/calendrier/sync', avecCookie(cookie, json('POST')))).status === 400); // pas de home d'abord
-    const pose = await fetchApi('/api/calendrier/config', avecCookie(cookie, json('PUT', { home_url: HOME + 'locations/', user: 'adw', pass: MOT_DE_PASSE_APP })));
-    verifie('PUT home (URL calendrier) + user + pass → normalisé, masqué (jamais en clair)', pose.status === 200 && pose.body.homePresente === true && pose.body.creds.user === 'adw' && pose.body.creds.passPresente === true && pose.body.creds.source === 'settings' && !JSON.stringify(pose.body).includes('32996') && !JSON.stringify(pose.body).includes(MOT_DE_PASSE_APP), pose.body);
-    const cfg0 = await fetchApi('/api/calendrier/config', avecCookie(cookie));
-    verifie('GET config → creds masquées (pass jamais en clair), source settings', cfg0.body.creds.source === 'settings' && cfg0.body.creds.passMasquee === '••••••••' && !JSON.stringify(cfg0.body).includes(MOT_DE_PASSE_APP), cfg0.body.creds);
-    // effacer le pass → sync retombe en 503, puis on le remet
-    await fetchApi('/api/calendrier/config', avecCookie(cookie, json('PUT', { pass: '' })));
-    const sansPass = await fetchApi('/api/calendrier/sync', avecCookie(cookie, json('POST')));
-    verifie('pass effacé → sync 503 (identifiants manquants)', sansPass.status === 503 && /identifiants/i.test(sansPass.body.erreur || ''), sansPass.body);
-    await fetchApi('/api/calendrier/config', avecCookie(cookie, json('PUT', { pass: MOT_DE_PASSE_APP })));
+    // ---- Pose du home via l'URL CalDAV d'UN calendrier (normalisation en home) ----
+    const pose = await fetchApi('/api/calendrier/config', avecCookie(cookie, json('PUT', { home_url: HOME + 'locations/' })));
+    verifie('PUT home (URL calendrier) → normalisé, masqué (jamais en clair)', pose.status === 200 && pose.body.homePresente === true && !JSON.stringify(pose.body).includes('32996') && pose.body.homeMasquee.includes('…'), pose.body);
 
     // ---- Découverte PROPFIND ----
     const dec = await fetchApi('/api/calendrier/decouvrir', avecCookie(cookie, json('POST')));
