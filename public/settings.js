@@ -190,6 +190,145 @@
     if (document.readyState !== 'loading') initMecKey();
     else document.addEventListener('DOMContentLoaded', initMecKey);
 
+    // ============ Calendrier Nextcloud (CalDAV) — carte Paramètres (v1.6.0) ============
+    // home CalDAV + découverte PROPFIND + sélection des calendriers actifs.
+    // L'URL n'est jamais renvoyée en clair par l'API (masquée) — on ne la réaffiche pas.
+    function initCalendrier() {
+        var input = document.getElementById('calHomeUrl');
+        var userInput = document.getElementById('calUser');
+        var passInput = document.getElementById('calPass');
+        var saveBtn = document.getElementById('calSaveBtn');
+        var clearBtn = document.getElementById('calClearBtn');
+        var discoverBtn = document.getElementById('calDiscoverBtn');
+        var listEl = document.getElementById('calList');
+        var statusEl = document.getElementById('calStatus');
+        if (!input || !userInput || !passInput || !saveBtn || !clearBtn || !discoverBtn || !listEl || !statusEl) return;
+        if (!window.ADWDatabase) return;
+
+        function setStatus(msg) { statusEl.textContent = msg; }
+        function esc(v) { return window.ADWEscape ? window.ADWEscape.html(String(v == null ? '' : v)) : String(v); }
+
+        function renderList(calendriers) {
+            listEl.innerHTML = '';
+            if (!calendriers || !calendriers.length) return;
+            var p = document.createElement('p');
+            p.className = 'form-hint';
+            p.style.margin = '0 0 0.3rem;';
+            p.textContent = 'Calendriers découverts — coche ceux à synchroniser (la revue des événements se fait dans Locations) :';
+            listEl.appendChild(p);
+            var ul = document.createElement('ul');
+            ul.style.cssText = 'list-style:none;margin:0 0 0.4rem;padding:0;display:flex;flex-direction:column;gap:0.2rem;';
+            calendriers.forEach(function (c) {
+                var li = document.createElement('li');
+                var label = document.createElement('label');
+                label.style.cssText = 'display:flex;gap:0.5rem;align-items:center;cursor:pointer;';
+                var cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = Boolean(c.actif);
+                cb.setAttribute('data-cal-nom', c.nom);
+                cb.className = 'cal-check';
+                label.appendChild(cb);
+                label.appendChild(document.createTextNode(c.nom + ' '));
+                var badge = document.createElement('span');
+                badge.className = 'form-hint';
+                badge.textContent = '(' + esc(c.urlMasquee) + ')';
+                label.appendChild(badge);
+                li.appendChild(label);
+                ul.appendChild(li);
+            });
+            var saveSel = document.createElement('button');
+            saveSel.type = 'button';
+            saveSel.className = 'btn btn-secondary btn-small';
+            saveSel.id = 'calSaveActifsBtn';
+            saveSel.textContent = '💾 Enregistrer la sélection';
+            saveSel.addEventListener('click', function () {
+                var coches = Array.prototype.map.call(listEl.querySelectorAll('.cal-check:checked'), function (cb) { return cb.getAttribute('data-cal-nom'); });
+                saveSel.disabled = true;
+                window.ADWDatabase.putCalendrierConfig({ actifs: coches.length ? coches : [] }).then(function (etat) {
+                    setStatus('✓ Sélection enregistrée : ' + (coches.length ? coches.join(', ') : 'aucun calendrier actif') + '.');
+                    if (window.ADWNotifications) window.ADWNotifications.refresh();
+                }).catch(function (r) {
+                    setStatus(r && r.status === 401 ? '⚠️ Session admin requise.' : '⚠️ Enregistrement refusé.');
+                }).then(function () { saveSel.disabled = false; });
+            });
+            listEl.appendChild(ul);
+            listEl.appendChild(saveSel);
+        }
+
+        function credsTxt(creds) {
+            if (!creds || !creds.source) return '⚠️ identifiants MANQUANTS — saisis utilisateur + mot de passe d’application ci-dessus.';
+            return 'identifiants : ' + (creds.user || '—') + ' (' + (creds.source === 'env' ? '.env' : 'carte') + ')' + (creds.passPresente ? ', mot de passe ' + creds.passMasquee : ' — MOT DE PASSE MANQUANT ⚠️');
+        }
+
+        function rafraichir() {
+            window.ADWDatabase.getCalendrierConfig().then(function (etat) {
+                if (!etat) { setStatus('⚠️ Session admin requise pour lire l’état du calendrier.'); return; }
+                input.value = '';
+                passInput.value = '';
+                renderList(etat.calendriers);
+                if (etat.homePresente) {
+                    setStatus('✓ Home CalDAV enregistré (' + etat.homeMasquee + ') — ' + credsTxt(etat.creds) + ' — ' +
+                        (etat.calendriers && etat.calendriers.length ? etat.calendriers.filter(function (c) { return c.actif; }).length + ' calendrier(s) actif(s) sur ' + etat.calendriers.length + '.' : 'aucun calendrier découvert pour l’instant.') +
+                        (etat.derniereSync ? ' Dernière sync : ' + etat.derniereSync.slice(0, 19).replace('T', ' ') + '.' : ''));
+                } else {
+                    setStatus('Aucun home CalDAV posé — ' + credsTxt(etat.creds) + ' Colle l’URL CalDAV d’un calendrier, puis « Découvrir les calendriers ».');
+                }
+            }).catch(function () { setStatus('⚠️ Serveur injoignable.'); });
+        }
+
+        saveBtn.addEventListener('click', function () {
+            // Enregistrer = ce qui est rempli (vide = on conserve l'existant côté serveur)
+            var corps = {};
+            var home = (input.value || '').trim();
+            var user = (userInput.value || '').trim();
+            var pass = passInput.value || '';
+            if (home) corps.home_url = home;
+            if (user) corps.user = user;
+            if (pass) corps.pass = pass;
+            if (!Object.keys(corps).length) { input.focus(); setStatus('Remplis au moins un champ (home, utilisateur ou mot de passe) — « Effacer » pour tout vider.'); return; }
+            saveBtn.disabled = true;
+            window.ADWDatabase.putCalendrierConfig(corps).then(function (etat) {
+                input.value = '';
+                userInput.value = '';
+                passInput.value = '';
+                setStatus('✓ Enregistré (' + (etat.homeMasquee || 'home inchangé') + ') — ' + credsTxt(etat.creds) + ' — lance « Découvrir les calendriers ».');
+                rafraichir();
+            }).catch(function (r) {
+                setStatus(r && r.status === 400 ? '⚠️ Valeur invalide — voir l’exemple au-dessus.' : (r && r.status === 401 ? '⚠️ Session admin requise.' : '⚠️ Enregistrement refusé.'));
+            }).then(function () { saveBtn.disabled = false; });
+        });
+
+        clearBtn.addEventListener('click', function () {
+            window.ADWDatabase.putCalendrierConfig({ home_url: '', user: '', pass: '' }).then(function () {
+                input.value = '';
+                userInput.value = '';
+                passInput.value = '';
+                renderList([]);
+                setStatus('Configuration calendrier effacée (home + identifiants) — la sync est désactivée.');
+            }).catch(function () { setStatus('⚠️ Serveur injoignable.'); });
+        });
+
+        discoverBtn.addEventListener('click', function () {
+            discoverBtn.disabled = true;
+            setStatus('🔍 Découverte des calendriers en cours…');
+            window.ADWDatabase.decouvrirCalendriers().then(function (res) {
+                renderList(res.calendriers);
+                setStatus(res.calendriers && res.calendriers.length
+                    ? '✓ ' + res.calendriers.length + ' calendrier(s) découvert(s) — coche les actifs puis « Enregistrer la sélection ».'
+                    : 'Aucun calendrier trouvé sur ce compte (vérifie l’URL et les identifiants .env).');
+            }).catch(function (r) {
+                setStatus(r && r.status === 503 ? '⚠️ Identifiants manquants — saisis utilisateur + mot de passe d’application dans la carte (ou .env du serveur).'
+                    : r && r.status === 400 ? '⚠️ Pose d’abord le home CalDAV (Enregistrer).'
+                    : '⚠️ Découverte impossible (Nextcloud injoignable ou identifiants refusés ?).');
+            }).then(function () { discoverBtn.disabled = false; });
+        });
+
+        rafraichir();
+    }
+
+    if (document.readyState !== 'loading') initCalendrier();
+    else document.addEventListener('DOMContentLoaded', initCalendrier);
+
     // ============ Équipe technique (page Paramètres → assignation des incidents) ============
 
     function initTeamAdmin() {

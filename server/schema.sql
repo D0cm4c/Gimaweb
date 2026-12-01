@@ -210,8 +210,10 @@ CREATE TABLE IF NOT EXISTS locations (
     animateur TEXT,
     contact TEXT,
     notes TEXT,
-    created_at TEXT
+    created_at TEXT,
+    calendar_uid TEXT                      -- v1.6.0 : UID iCal de l'événement Nextcloud source (NULL = saisie manuelle)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_locations_calendar_uid ON locations(calendar_uid);
 CREATE TABLE IF NOT EXISTS location_dates (
     id TEXT PRIMARY KEY,
     location_id TEXT NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
@@ -222,6 +224,36 @@ CREATE TABLE IF NOT EXISTS location_dates (
     UNIQUE (location_id, date, slot)
 );
 CREATE INDEX IF NOT EXISTS idx_location_dates_date ON location_dates(date);
+
+-- ==== v1.6.0 : intégration calendrier Nextcloud (CalDAV, lecture seule) ====
+-- calendar_events = miroir des événements d'un calendrier Nextcloud (clé naturelle : UID iCal).
+-- raw = le VEVENT complet en JSON (scalabilité : tout futur besoin se lit là, sans re-fetch) ;
+-- hash = détection des changements (sync incrémentale, seuls les modifiés sont re-traités) ;
+-- processed/action/location_id = file de revue humaine (même pattern que bookings_remote) :
+-- un événement marqué « location » crée une VRAIE location (locations.calendar_uid = lien retour ;
+-- annulation/suppression côté Nextcloud = miroir : la location liée est supprimée et notifiée).
+CREATE TABLE IF NOT EXISTS calendar_events (
+    uid TEXT PRIMARY KEY,                   -- UID iCal (clé naturelle)
+    calendar TEXT,                          -- nom du calendrier source (plusieurs calendriers possibles)
+    summary TEXT,
+    description TEXT,
+    location TEXT,
+    organizer TEXT,
+    dtstart TEXT,                           -- ISO 8601 UTC
+    dtend TEXT,                             -- ISO 8601 UTC
+    allday INTEGER DEFAULT 0,
+    rrule TEXT,
+    status TEXT DEFAULT 'CONFIRMED',        -- CONFIRMED | TENTATIVE | CANCELLED
+    raw TEXT,                               -- VEVENT complet (JSON)
+    hash TEXT,                              -- sha256 du bloc VEVENT brut
+    processed INTEGER DEFAULT 0,
+    action TEXT,                            -- location | ignored
+    processed_at TEXT,
+    location_id TEXT REFERENCES locations(id) ON DELETE SET NULL,
+    synced_at TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_cal_unprocessed ON calendar_events(processed, dtstart);
 
 -- v1.5.12 : réglages applicatifs (clé API M.E. Calendar posée depuis la page Paramètres)
 CREATE TABLE IF NOT EXISTS settings (

@@ -213,6 +213,218 @@
         }).catch(function (err) { window.ADWAuth.ensureUnlocked('Créer une location — action réservée à l\u2019équipe.').then(function (ok) { if (ok) alert('Erreur : ' + err.message); }); });
     });
 
+    // ---- Modale calendrier Nextcloud (v1.6.0) : revue un par un des événements ----
+    var calModal = document.getElementById('calModal');
+    var calQueue = document.getElementById('calQueue');
+    var calSyncBtn = document.getElementById('calSyncBtn');
+    var calSyncStatus = document.getElementById('calSyncStatus');
+    var calFiltreCal = document.getElementById('calFiltreCal');
+    var calBadge = document.getElementById('calBadge');
+    var sallesCache = [];
+
+    function fmtHeureIso(iso) {
+        if (!iso) return '';
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return '';
+        return d.toLocaleString('fr-BE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    // Salle pré-sélectionnée depuis le champ LOCATION de l'événement (même logique GS/PS que la sync formations)
+    function sallePourLieu(lieu) {
+        var l = String(lieu || '').toLowerCase();
+        var cible = null;
+        sallesCache.forEach(function (r) {
+            var n = String(r.name || '').toLowerCase();
+            if (!cible && ((/grande|\bgs\b/.test(l) && /grande/.test(n)) || (/petite|\bps\b/.test(l) && /petite/.test(n)))) cible = r;
+        });
+        return cible || sallesCache[0] || null;
+    }
+
+    function majBadge() {
+        window.ADWDatabase.listCalendrierEvenements({ filtre: 'non-traites' }).then(function (rows) {
+            var n = (rows || []).length;
+            calBadge.hidden = n === 0;
+            calBadge.textContent = n;
+        }).catch(function () {});
+    }
+
+    function renderEvent(ev) {
+        var creneaux = (ev.creneaux_proposes || []).map(function (c) { return fmtCourt(c.date) + ' ' + (c.slot === 'AM' ? 'Matin' : 'A-midi'); });
+        var div = document.createElement('div');
+        div.className = 'checkin-item';
+        div.style.flexWrap = 'wrap';
+        div.innerHTML =
+            '<div style="flex:1;min-width:220px;"><strong>' + esc(ev.summary || ev.uid) + '</strong> ' +
+            '<span class="badge badge-sub-yearly">' + esc(ev.calendar || '') + '</span>' +
+            '<div class="form-hint">' + esc(fmtHeureIso(ev.dtstart)) +
+            (ev.dtend ? ' → ' + esc(new Date(ev.dtend).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })) : '') +
+            (ev.location ? ' · 📍 ' + esc(ev.location) : '') +
+            (ev.organizer ? ' · 🧑 ' + esc(ev.organizer) : '') +
+            (ev.status && ev.status !== 'CONFIRMED' ? ' · ' + esc(ev.status) : '') + '</div>' +
+            (ev.description ? '<div class="form-hint">' + esc(String(ev.description).slice(0, 160)) + (String(ev.description).length > 160 ? '…' : '') + '</div>' : '') +
+            (creneaux.length ? '<div class="form-hint">Créneaux proposés : ' + esc(creneaux.join(', ')) + '</div>' : '') +
+            '</div>';
+        var actions = document.createElement('div');
+        actions.style.cssText = 'display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;';
+        var btnLoc = document.createElement('button');
+        btnLoc.type = 'button';
+        btnLoc.className = 'btn btn-primary btn-small';
+        btnLoc.textContent = '➕ Marquer comme location';
+        btnLoc.setAttribute('data-cal-loc', ev.uid);
+        var btnIgn = document.createElement('button');
+        btnIgn.type = 'button';
+        btnIgn.className = 'btn btn-secondary btn-small';
+        btnIgn.textContent = 'Ignorer';
+        btnIgn.setAttribute('data-cal-ign', ev.uid);
+        actions.appendChild(btnLoc);
+        actions.appendChild(btnIgn);
+        div.appendChild(actions);
+
+        var form = document.createElement('div');
+        form.hidden = true;
+        form.style.cssText = 'flex-basis:100%;margin-top:0.5rem;border-top:1px solid var(--border,#ddd);padding-top:0.5rem;display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;';
+        form.setAttribute('data-cal-form', ev.uid);
+        var label = document.createElement('label');
+        label.className = 'form-hint';
+        var sel = document.createElement('select');
+        sel.setAttribute('data-cal-salle', ev.uid);
+        sallesCache.forEach(function (r) {
+            var o = document.createElement('option');
+            o.value = r.id;
+            o.textContent = r.name;
+            sel.appendChild(o);
+        });
+        var pre = sallePourLieu(ev.location);
+        if (pre) sel.value = pre.id;
+        label.appendChild(document.createTextNode('Salle : '));
+        label.appendChild(sel);
+        var btnCreer = document.createElement('button');
+        btnCreer.type = 'button';
+        btnCreer.className = 'btn btn-primary btn-small';
+        btnCreer.textContent = '🔑 Créer la location';
+        btnCreer.setAttribute('data-cal-creer', ev.uid);
+        var hint = document.createElement('span');
+        hint.className = 'form-hint';
+        hint.setAttribute('data-cal-hint', ev.uid);
+        form.appendChild(label);
+        form.appendChild(btnCreer);
+        form.appendChild(hint);
+        div.appendChild(form);
+
+        function apercuConflits() {
+            var dates = (ev.creneaux_proposes || []).map(function (c) { return { date: c.date, slot: c.slot }; });
+            if (!sel.value || !dates.length) return;
+            window.ADWDatabase.calConflits(sel.value, dates).then(function (conflits) {
+                if (conflits && conflits.length) {
+                    hint.textContent = '⚠️ ' + conflits.length + ' conflit(s) (non bloquant) : ' + conflits.map(function (c) { return c.titre + ' ' + c.date + ' ' + c.slot; }).join(' ; ');
+                    hint.style.color = 'var(--danger,#b33)';
+                } else {
+                    hint.textContent = '✓ Aucun conflit sur les créneaux proposés.';
+                    hint.style.color = '';
+                }
+            }).catch(function () { /* aperçu best effort */ });
+        }
+        btnLoc.addEventListener('click', function () {
+            form.hidden = !form.hidden;
+            if (!form.hidden) apercuConflits();
+        });
+        sel.addEventListener('change', apercuConflits);
+        btnCreer.addEventListener('click', function () {
+            var dates = (ev.creneaux_proposes || []).map(function (c) { return { date: c.date, slot: c.slot }; });
+            if (!sel.value) { hint.textContent = 'Choisis une salle.'; return; }
+            if (!dates.length) { hint.textContent = 'Aucun créneau proposé pour cet événement.'; return; }
+            btnCreer.disabled = true;
+            window.ADWDatabase.traiterCalendrierEvenement(ev.uid, {
+                action: 'location',
+                room_id: sel.value,
+                dates: dates,
+                titre: ev.summary || '',
+                contact: ev.organizer || null,
+                notes: String(ev.description || '').slice(0, 500) || null
+            }).then(function () {
+                div.remove();
+                if (!calQueue.querySelector('.checkin-item')) renderQueue();
+                majBadge();
+                load();
+                if (window.ADWNotifications) window.ADWNotifications.refresh();
+            }).catch(function (err) {
+                hint.textContent = 'Erreur : ' + (err && err.message ? err.message : err);
+                btnCreer.disabled = false;
+            });
+        });
+        btnIgn.addEventListener('click', function () {
+            btnIgn.disabled = true;
+            window.ADWDatabase.traiterCalendrierEvenement(ev.uid, { action: 'ignorer' }).then(function () {
+                div.remove();
+                if (!calQueue.querySelector('.checkin-item')) renderQueue();
+                majBadge();
+            }).catch(function (err) {
+                calSyncStatus.textContent = '⚠️ ' + (err && err.message ? err.message : err);
+                btnIgn.disabled = false;
+            });
+        });
+        return div;
+    }
+
+    function renderQueue() {
+        var filtreCal = calFiltreCal.value || '';
+        window.ADWDatabase.listCalendrierEvenements({ filtre: 'non-traites', calendrier: filtreCal || undefined }).then(function (rows) {
+            rows = rows || [];
+            calQueue.innerHTML = '';
+            if (!rows.length) {
+                calQueue.innerHTML = '<p class="form-hint" style="padding:1rem;">Aucun événement à revue' + (filtreCal ? ' pour « ' + esc(filtreCal) + ' »' : '') + '. Lance « 🔄 Synchroniser » (calendriers actifs configurés dans Paramètres).</p>';
+                return;
+            }
+            window.ADWDatabase.listRooms().then(function (salles) {
+                sallesCache = salles || [];
+                rows.forEach(function (ev) { calQueue.appendChild(renderEvent(ev)); });
+            }).catch(function () { rows.forEach(function (ev) { calQueue.appendChild(renderEvent(ev)); }); });
+        }).catch(function (err) {
+            calQueue.innerHTML = '<p class="form-hint" style="padding:1rem;">Erreur de chargement : ' + esc(err && err.message ? err.message : err) + '</p>';
+        });
+    }
+
+    var calOpenBtn = document.getElementById('calOpenBtn');
+    if (calOpenBtn) calOpenBtn.addEventListener('click', function () {
+        window.ADWAuth.ensureUnlocked('Revue du calendrier Nextcloud — action réservée à l’équipe.').then(function (ok) {
+            if (!ok) return;
+            calModal.hidden = false;
+            // select des calendriers = distinct sur tous les événements connus
+            window.ADWDatabase.listCalendrierEvenements({ filtre: 'tous' }).then(function (rows) {
+                var noms = [];
+                (rows || []).forEach(function (r) { if (r.calendar && noms.indexOf(r.calendar) < 0) noms.push(r.calendar); });
+                var cur = calFiltreCal.value;
+                calFiltreCal.innerHTML = '<option value="">Tous les calendriers</option>';
+                noms.sort().forEach(function (n) {
+                    var o = document.createElement('option');
+                    o.value = n;
+                    o.textContent = n;
+                    calFiltreCal.appendChild(o);
+                });
+                calFiltreCal.value = cur;
+            }).catch(function () {});
+            renderQueue();
+        });
+    });
+    document.getElementById('calCloseBtn').addEventListener('click', function () { calModal.hidden = true; });
+    calModal.addEventListener('click', function (e) { if (e.target === calModal) calModal.hidden = true; });
+    calSyncBtn.addEventListener('click', function () {
+        calSyncBtn.disabled = true;
+        calSyncStatus.textContent = '⏳ Synchronisation…';
+        window.ADWDatabase.syncCalendrier().then(function (res) {
+            calSyncStatus.textContent = '✓ ' + (res.total || 0) + ' événement(s) — ' + (res.ajoutes || 0) + ' ajouté(s), ' +
+                (res.misAJour || 0) + ' maj, ' + (res.retires || 0) + ' retiré(s)' + (res.annules ? ', ' + res.annules + ' annulation(s)' : '') + '.';
+            if (window.ADWNotifications) window.ADWNotifications.refresh();
+            renderQueue();
+            majBadge();
+            load();
+        }).catch(function (err) {
+            calSyncStatus.textContent = '⚠️ ' + (err && err.message ? err.message : err);
+        }).then(function () { calSyncBtn.disabled = false; });
+    });
+    calFiltreCal.addEventListener('change', renderQueue);
+    majBadge();
+
     function load() {
         status('⏳ Chargement des locations…');
         window.ADWDatabase.listLocations().then(function (rows) {

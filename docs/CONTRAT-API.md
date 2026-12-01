@@ -90,6 +90,19 @@ Parseur serveur sans dépendance (`server/import-xml.js`), mappings identiques �
 ### Import / remplacement
 `sauvegardeChiffree()` → `POST /api/base/sauvegarde` (AES-256-GCM, dépôt WebDAV Nextcloud, timer systemd 02:30). `replaceDatabase(fichier)` → `POST /api/base/remplacement` `{fichier_base64}` (JSON — `.db` SQLite ou `.aes` chiffré) — validation d'en-tête SQLite + `integrity_check`, adoption au redémarrage avec purge des `-wal`/`-shm` ; garde admin.
 
+### Calendrier Nextcloud (v1.6.0 — CalDAV, lecture seule)
+Le serveur fetch lui-même le calendrier Nextcloud (`REPORT calendar-query`, Basic auth `NEXTCLOUD_USER`/`NEXTCLOUD_PASS` du `.env`) — jamais le navigateur. Miroir en table `calendar_events` (uid iCal = clé naturelle, `raw` = VEVENT complet, `hash` = sync incrémentale).
+
+| Rôle | Endpoint |
+|---|---|
+| config (carte Paramètres, masquée, garde admin) — **multi-calendriers** | `GET` / `PUT /api/calendrier/config` `{home_url?, actifs?, user?, pass?}` — `home_url` = home CalDAV `…/remote.php/dav/calendars/<user>/` (déduit de n'importe quelle URL CalDAV de calendrier), `actifs` = liste des noms de calendriers sélectionnés (`null` = tous), `user`/`pass` = **identifiants saisis dans la carte Paramètres** (champ vide = effacé, absent = conservé ; `.env` `NEXTCLOUD_USER`/`NEXTCLOUD_PASS` prioritaire si rempli) ; stocké en `settings`, `GET` renvoie `creds: {source, user, userPresente, passPresente, passMasquee}` — **jamais le mot de passe en clair** |
+| découverte des calendriers du compte (garde admin) | `POST /api/calendrier/decouvrir` → `{calendriers: [{nom, urlMasquee, actif}]}` (PROPFIND Depth:1 sur le home) |
+| sync manuelle (garde admin) | `POST /api/calendrier/sync` → `{total, ajoutes, misAJour, inchanges, retires, annules, decouverts, calendriers: [par calendrier]}` — REPORT sur **chaque calendrier actif**, atomique, notifiée ; **miroir** : événement annulé/supprimé côté Nextcloud → location liée supprimée + notifiée |
+| file de revue + historique | `GET /api/calendrier/evenements?filtre=non-traites\|traites\|tous&calendrier=<nom>&du=AAAA-MM-JJ&au=AAAA-MM-JJ` — chaque ligne porte `creneaux_proposes` (AM/PM dérivés des horaires) |
+| détail d'un événement (raw parsé) | `GET /api/calendrier/evenements/:uid` |
+| revue un par un (garde admin) | `PUT /api/calendrier/evenements/:uid/traiter` `{action: 'location', room_id, dates?: [{date, slot, room_id?, animateur?}], titre?, animateur?, contact?, notes?}` (dates absentes = créneaux proposés) ou `{action: 'ignorer'}` — 409 si déjà traité ; `location` crée/met à jour une **vraie location** (`locations.calendar_uid`) en UNE transaction |
+| aperçu des conflits avant création (garde admin) | `POST /api/calendrier/conflits` `{room_id, dates}` |
+
 ## Le schéma
 
-Consolidé dans [`server/schema.sql`](../server/schema.sql) — 16 tables de la maquette, migrations historiques incluses. Une base de la maquette (export `.db`) doit s'ouvrir **telle quelle** sur le serveur.
+Consolidé dans [`server/schema.sql`](../server/schema.sql) — 16 tables de la maquette + tables serveur (`settings`, `audit_log`, `calendar_events` v1.6.0…), migrations historiques incluses. Une base de la maquette (export `.db`) doit s'ouvrir **telle quelle** sur le serveur.
