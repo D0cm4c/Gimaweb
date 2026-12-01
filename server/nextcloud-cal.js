@@ -146,6 +146,59 @@ export function parserIcal(texte) {
     return events;
 }
 
+// ---- Découverte des calendriers : normalisation du "home" + PROPFIND Depth:1 ----
+// La carte Paramètres accepte l'URL CalDAV d'UN calendrier (…/remote.php/dav/calendars/<user>/<cal>/)
+// ou directement le home (…/remote.php/dav/calendars/<user>/) — on normalise en home.
+export function normaliserHomeCalendriers(url) {
+    let u;
+    try { u = new URL(String(url || '').trim()); } catch { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    let path = u.pathname.replace(/\/+$/, '');
+    const m = path.match(/^(.*\/calendars\/[^/]+)\/[^/]+$/);
+    if (m) path = m[1];
+    if (!/\/calendars\/[^/]+$/.test(path)) return null;
+    return `${u.origin}${path}/`;
+}
+
+// Extrait les calendriers (enfants directs du home, resourcetype calendar) d'un multistatus PROPFIND
+export function extraireCalendriersMultistatus(xml, homeUrl) {
+    const home = new URL(homeUrl);
+    const homePath = home.pathname.replace(/\/+$/, '') + '/';
+    const out = [];
+    for (const bloc of String(xml || '').match(/<(?:[\w-]+:)?response\b[\s\S]*?<\/(?:[\w-]+:)?response>/g) || []) {
+        const href = bloc.match(/<(?:[\w-]+:)?href[^>]*>([^<]*)<\/(?:[\w-]+:)?href>/)?.[1] || '';
+        if (!/<(?:[\w-]+:)?calendar\s*\/>/.test(bloc)) continue; // resourcetype doit contenir <C:calendar/>
+        let abs;
+        try { abs = new URL(href, homeUrl); } catch { continue; }
+        if (abs.origin !== home.origin) continue;
+        const p = abs.pathname.replace(/\/+$/, '');
+        if (!p.startsWith(homePath)) continue;
+        const reste = p.slice(homePath.length);
+        if (!reste || reste.includes('/')) continue; // enfant direct uniquement
+        let nom = bloc.match(/<(?:[\w-]+:)?displayname[^>]*>([^<]*)<\/(?:[\w-]+:)?displayname>/)?.[1]?.trim() || '';
+        try { nom = nom ? decodeURIComponent(nom) : decodeURIComponent(reste); } catch { nom = nom || reste; }
+        out.push({ nom: nom || reste, url: abs.origin + p + '/' });
+    }
+    return out;
+}
+
+const CORPS_PROPFIND = `<?xml version="1.0" encoding="utf-8"?>
+<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:displayname/><D:resourcetype/></D:prop></D:propfind>`;
+
+// Liste tous les calendriers du compte (home = …/remote.php/dav/calendars/<user>/)
+export async function decouvrirCalendriers({ homeUrl, user = '', pass = '', fetchImpl = fetch }) {
+    if (!homeUrl) throw new Error('caldav_home_absente');
+    const entetes = {
+        Authorization: 'Basic ' + Buffer.from(`${user}:${pass}`, 'utf8').toString('base64'),
+        Depth: '1',
+        'Content-Type': 'application/xml; charset=utf-8',
+        Accept: 'application/xml, text/xml'
+    };
+    const res = await fetchImpl(homeUrl, { method: 'PROPFIND', headers: entetes, body: CORPS_PROPFIND });
+    if (!res.ok) throw new Error(`caldav_http_${res.status}`);
+    return extraireCalendriersMultistatus(await res.text(), homeUrl);
+}
+
 // ---- CalDAV : REPORT calendar-query → multistatus XML → VEVENTs ----
 export function extraireReponsesMultistatus(xml) {
     const reponses = [];

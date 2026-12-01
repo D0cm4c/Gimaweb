@@ -95,9 +95,10 @@ Le serveur fetch lui-même le calendrier Nextcloud (`REPORT calendar-query`, Bas
 
 | Rôle | Endpoint |
 |---|---|
-| config (carte Paramètres, masquée, garde admin) | `GET` / `PUT /api/calendrier/config` `{caldav_url, calendar}` — stockée en `settings`, jamais renvoyée en clair |
-| sync manuelle (garde admin) | `POST /api/calendrier/sync` → `{total, ajoutes, misAJour, inchanges, retires, annules}` — atomique, notifiée ; **miroir** : événement annulé/supprimé côté Nextcloud → location liée supprimée + notifiée |
-| file de revue + historique | `GET /api/calendrier/evenements?filtre=non-traites\|traites\|tous&du=AAAA-MM-JJ&au=AAAA-MM-JJ` — chaque ligne porte `creneaux_proposes` (AM/PM dérivés des horaires) |
+| config (carte Paramètres, masquée, garde admin) — **multi-calendriers** | `GET` / `PUT /api/calendrier/config` `{home_url?, actifs?}` — `home_url` = home CalDAV `…/remote.php/dav/calendars/<user>/` (déduit de n'importe quelle URL CalDAV de calendrier), `actifs` = liste des noms de calendriers sélectionnés (`null` = tous) ; stocké en `settings`, jamais renvoyé en clair |
+| découverte des calendriers du compte (garde admin) | `POST /api/calendrier/decouvrir` → `{calendriers: [{nom, urlMasquee, actif}]}` (PROPFIND Depth:1 sur le home) |
+| sync manuelle (garde admin) | `POST /api/calendrier/sync` → `{total, ajoutes, misAJour, inchanges, retires, annules, decouverts, calendriers: [par calendrier]}` — REPORT sur **chaque calendrier actif**, atomique, notifiée ; **miroir** : événement annulé/supprimé côté Nextcloud → location liée supprimée + notifiée |
+| file de revue + historique | `GET /api/calendrier/evenements?filtre=non-traites\|traites\|tous&calendrier=<nom>&du=AAAA-MM-JJ&au=AAAA-MM-JJ` — chaque ligne porte `creneaux_proposes` (AM/PM dérivés des horaires) |
 | détail d'un événement (raw parsé) | `GET /api/calendrier/evenements/:uid` |
 | revue un par un (garde admin) | `PUT /api/calendrier/evenements/:uid/traiter` `{action: 'location', room_id, dates?: [{date, slot, room_id?, animateur?}], titre?, animateur?, contact?, notes?}` (dates absentes = créneaux proposés) ou `{action: 'ignorer'}` — 409 si déjà traité ; `location` crée/met à jour une **vraie location** (`locations.calendar_uid`) en UNE transaction |
 | aperçu des conflits avant création (garde admin) | `POST /api/calendrier/conflits` `{room_id, dates}` |

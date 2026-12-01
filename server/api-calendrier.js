@@ -1,19 +1,22 @@
-// Gimaweb — API v1.6.0 : intégration calendrier Nextcloud (CalDAV, lecture seule).
+// Gimaweb — API v1.6.0 : intégration calendrier Nextcloud (CalDAV, lecture seule, MULTI-calendriers).
+// Config (table settings, carte Paramètres, masquée) : `nextcloud_calendars_home` = home CalDAV
+// (…/remote.php/dav/calendars/<user>/, déduit de n'importe quelle URL CalDAV de calendrier) et
+// `nextcloud_calendars_actifs` = JSON des noms de calendriers sélectionnés (absent = tous).
+// Un PROPFIND Depth:1 sur le home découvre les calendriers ; la sync ne lit QUE les actifs.
 // Miroir des événements dans calendar_events (uid iCal = clé naturelle, raw = VEVENT complet,
 // hash = sync incrémentale) + file de revue humaine (pattern bookings_remote) : un événement
 // marqué « location » crée une VRAIE location (locations.calendar_uid = lien retour) qui entre
 // dans le planning des salles et la détection de conflits. Annulation/suppression côté Nextcloud
 // = miroir : la location liée est supprimée et notifiée (jamais silencieux).
-// Config : table settings (carte Paramètres) — nextcloud_caldav_url + nextcloud_calendar ;
-// identifiants Basic = NEXTCLOUD_USER / NEXTCLOUD_PASS (.env, compte de la sauvegarde WebDAV).
+// Identifiants Basic = NEXTCLOUD_USER / NEXTCLOUD_PASS (.env, compte de la sauvegarde WebDAV).
 import express from 'express';
 import crypto from 'crypto';
-import { chargerEvenementsCalendrier, creneauxProposes, localDepuisIso } from './nextcloud-cal.js';
+import { chargerEvenementsCalendrier, creneauxProposes, decouvrirCalendriers, localDepuisIso, normaliserHomeCalendriers } from './nextcloud-cal.js';
 
 const nouvelId = (p) => `${p}-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
 const RE_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const CLE_URL = 'nextcloud_caldav_url';
-const CLE_CAL = 'nextcloud_calendar';
+const CLE_HOME = 'nextcloud_calendars_home';
+const CLE_ACTIFS = 'nextcloud_calendars_actifs';
 
 // Reconstruit un objet "événement" depuis une ligne calendar_events (pour les créneaux proposés)
 const evDepuisLigne = (r) => ({
@@ -33,8 +36,19 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
     };
     const setSetting = (k, v) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v);
     const delSetting = (k) => db.prepare('DELETE FROM settings WHERE key = ?').run(k);
-    const configActive = () => ({ url: getSetting(CLE_URL), calendar: getSetting(CLE_CAL) || 'calendrier' });
     const masquer = (s) => (s ? (s.length > 12 ? s.slice(0, 8) + '…' + s.slice(-4) : '…') : '');
+    const homeActive = () => getSetting(CLE_HOME);
+    // null = tous les calendriers découverts sont actifs (défaut)
+    const actifsSelectionnes = () => {
+        const brut = getSetting(CLE_ACTIFS);
+        if (!brut) return null;
+        try {
+            const v = JSON.parse(brut);
+            return Array.isArray(v) ? v.map(String) : null;
+        } catch { return null; }
+    };
+    const identifiants = () => ({ user: (process.env.NEXTCLOUD_USER || '').trim(), pass: process.env.NEXTCLOUD_PASS || '' });
+    const identifiantsOk = () => Boolean(identifiants().user && identifiants().pass);
 
     const validerDates = (dates) => {
         if (!Array.isArray(dates) || !dates.length) return { erreur: 'Au moins une date est requise.' };
@@ -63,44 +77,93 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
     };
 
     // ---- Config (carte Paramètres, garde admin, jamais renvoyée en clair) ----
-    api.get('/calendrier/config', (req, res) => {
+    api.get('/calendrier/config', async (req, res) => {
         if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
-        const cfg = configActive();
+        const home = homeActive();
+        const actifs = actifsSelectionnes();
         const d = db.prepare('SELECT MAX(synced_at) AS derniere FROM calendar_events').get();
-        res.json({ presente: Boolean(cfg.url), urlMasquee: masquer(cfg.url), calendar: cfg.calendar, derniereSync: d ? d.derniere : null });
+        let calendriers = [];
+        if (home && identifiantsOk()) {
+            try {
+                const { user, pass } = identifiants();
+                const decouverts = await decouvrirCalendriers({ homeUrl: home, user, pass });
+                calendriers = decouverts.map((c) => ({ nom: c.nom, urlMasquee: masquer(c.url), actif: actifs === null ? true : actifs.includes(c.nom) }));
+            } catch (e) {
+                console.error('[gimaweb] découverte calendriers impossible :', e && e.message ? e.message : e);
+            }
+        }
+        res.json({ homePresente: Boolean(home), homeMasquee: masquer(home), actifs, calendriers, derniereSync: d ? d.derniere : null });
     });
 
     api.put('/calendrier/config', (req, res) => {
         if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
-        const url = String(req.body?.caldav_url ?? '').trim();
-        const calendar = String(req.body?.calendar ?? '').trim().slice(0, 100);
-        if (url !== '') {
-            if (!/^https?:\/\//i.test(url)) return res.status(400).json({ erreur: 'caldav_url doit commencer par http:// ou https://.' });
-            setSetting(CLE_URL, url);
-        } else {
-            delSetting(CLE_URL);
+        if ('home_url' in (req.body || {})) {
+            const brut = String(req.body.home_url ?? '').trim();
+            if (brut === '') {
+                delSetting(CLE_HOME);
+            } else {
+                const home = normaliserHomeCalendriers(brut);
+                if (!home) return res.status(400).json({ erreur: 'URL invalide — colle l’URL CalDAV d’un calendrier (…/remote.php/dav/calendars/<user>/<cal>/) ou le home (…/remote.php/dav/calendars/<user>/).' });
+                setSetting(CLE_HOME, home);
+            }
         }
-        if ('calendar' in (req.body || {})) setSetting(CLE_CAL, calendar || 'calendrier');
-        notifier('info', `📅 Calendrier Nextcloud ${url ? 'configuré (' + masquer(url) + ')' : 'déconfiguré'} — lecture seule en CalDAV.`, 'info');
-        const cfg = configActive();
-        res.json({ presente: Boolean(cfg.url), urlMasquee: masquer(cfg.url), calendar: cfg.calendar });
+        if ('actifs' in (req.body || {})) {
+            const a = req.body.actifs;
+            if (a === null || a === undefined || a === '') {
+                delSetting(CLE_ACTIFS); // retour au défaut : tous les calendriers découverts
+            } else if (Array.isArray(a) && a.every((x) => typeof x === 'string') && a.length <= 100) {
+                setSetting(CLE_ACTIFS, JSON.stringify(a.map((s) => s.slice(0, 100))));
+            } else {
+                return res.status(400).json({ erreur: 'actifs : liste de noms de calendriers (strings), ou null pour « tous ».' });
+            }
+        }
+        notifier('info', `📅 Calendrier Nextcloud ${homeActive() ? 'configuré (' + masquer(homeActive()) + ')' : 'déconfiguré'} — découverte PROPFIND + sélection des calendriers actifs.`, 'info');
+        res.json({ homePresente: Boolean(homeActive()), homeMasquee: masquer(homeActive()), actifs: actifsSelectionnes() });
     });
 
-    // ---- Sync (le serveur fetch lui-même Nextcloud — jamais le navigateur) ----
+    // ---- Découverte : liste les calendriers du compte (garde admin) ----
+    api.post('/calendrier/decouvrir', async (req, res) => {
+        if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
+        const home = homeActive();
+        if (!home) return res.status(400).json({ erreur: 'Home CalDAV non configuré — carte « Calendrier Nextcloud » de la page Paramètres.' });
+        if (!identifiantsOk()) return res.status(503).json({ erreur: 'NEXTCLOUD_USER / NEXTCLOUD_PASS non configurés dans le .env du serveur.' });
+        try {
+            const { user, pass } = identifiants();
+            const decouverts = await decouvrirCalendriers({ homeUrl: home, user, pass });
+            const actifs = actifsSelectionnes();
+            res.json({
+                homeMasquee: masquer(home),
+                calendriers: decouverts.map((c) => ({ nom: c.nom, urlMasquee: masquer(c.url), actif: actifs === null ? true : actifs.includes(c.nom) }))
+            });
+        } catch (e) {
+            console.error('[gimaweb] découverte calendriers impossible :', e && e.stack ? e.stack : e);
+            res.status(502).json({ erreur: 'Découverte impossible (Nextcloud injoignable ou identifiants refusés ?).' });
+        }
+    });
+
+    // ---- Sync : découvre les calendriers actifs puis REPORT sur chacun (jamais le navigateur) ----
     api.post('/calendrier/sync', async (req, res) => {
         if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
         try {
-            const cfg = configActive();
-            if (!cfg.url) return res.status(400).json({ erreur: 'URL du calendrier non configurée — carte « Calendrier Nextcloud » de la page Paramètres.' });
-            const user = (process.env.NEXTCLOUD_USER || '').trim();
-            const pass = process.env.NEXTCLOUD_PASS || '';
-            if (!user || !pass) return res.status(503).json({ erreur: 'NEXTCLOUD_USER / NEXTCLOUD_PASS non configurés dans le .env du serveur.' });
-            const events = await chargerEvenementsCalendrier({ url: cfg.url, calendar: cfg.calendar, user, pass });
-            // audit nov. 2026 (v1.5.22) : la sync est ATOMIQUE (upserts + miroirs + notifs en UNE transaction)
+            const home = homeActive();
+            if (!home) return res.status(400).json({ erreur: 'Home CalDAV non configuré — carte « Calendrier Nextcloud » de la page Paramètres.' });
+            if (!identifiantsOk()) return res.status(503).json({ erreur: 'NEXTCLOUD_USER / NEXTCLOUD_PASS non configurés dans le .env du serveur.' });
+            const { user, pass } = identifiants();
+            const decouverts = await decouvrirCalendriers({ homeUrl: home, user, pass });
+            const actifs = actifsSelectionnes();
+            const selection = decouverts.filter((c) => actifs === null || actifs.includes(c.nom));
+            if (!selection.length) return res.status(400).json({ erreur: 'Aucun calendrier actif — coche au moins un calendrier dans la carte Paramètres.' });
+            // fetchs AVANT la transaction (async), écritures atomiques ENSUITE
+            const parCal = [];
+            for (const cal of selection) {
+                const events = await chargerEvenementsCalendrier({ url: cal.url, calendar: cal.nom, user, pass });
+                parCal.push({ nom: cal.nom, events });
+            }
+            // audit nov. 2026 (v1.5.22) : tous les upserts + miroirs + notifs = UNE transaction
             const resultat = db.transaction(() => {
                 const now = new Date().toISOString();
-                const vus = new Set();
-                let ajoutes = 0, misAJour = 0, inchanges = 0, retires = 0, annules = 0;
+                const totaux = { total: 0, ajoutes: 0, misAJour: 0, inchanges: 0, retires: 0, annules: 0 };
+                const detail = [];
                 const ins = db.prepare(
                     `INSERT INTO calendar_events (uid, calendar, summary, description, location, organizer, dtstart, dtend, allday, rrule, status, raw, hash, synced_at, processed)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
@@ -109,49 +172,53 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
                     `UPDATE calendar_events SET calendar = ?, summary = ?, description = ?, location = ?, organizer = ?, dtstart = ?, dtend = ?,
                         allday = ?, rrule = ?, status = ?, raw = ?, hash = ?, synced_at = ? WHERE uid = ?`
                 );
-                for (const ev of events) {
-                    if (!ev.uid || !ev.dtstart) continue;
-                    vus.add(ev.uid);
-                    const ex = db.prepare('SELECT uid, hash, processed, location_id, summary FROM calendar_events WHERE uid = ?').get(ev.uid);
-                    if (ex && ex.hash === ev.hash) {
-                        inchanges++;
-                    } else if (!ex) {
-                        ins.run(ev.uid, cfg.calendar, ev.summary || '', ev.description || '', ev.location || '', ev.organizer || '',
-                            ev.dtstart.iso, ev.dtend ? ev.dtend.iso : null, ev.allday ? 1 : 0, ev.rrule || '',
-                            ev.status || 'CONFIRMED', JSON.stringify({ vevent: ev.raw, props: { uid: ev.uid, summary: ev.summary, dtstart: ev.dtstart.iso, dtend: ev.dtend ? ev.dtend.iso : null, rrule: ev.rrule, status: ev.status } }), ev.hash, now);
-                        ajoutes++;
-                    } else {
-                        maj.run(cfg.calendar, ev.summary || '', ev.description || '', ev.location || '', ev.organizer || '',
-                            ev.dtstart.iso, ev.dtend ? ev.dtend.iso : null, ev.allday ? 1 : 0, ev.rrule || '',
-                            ev.status || 'CONFIRMED', JSON.stringify({ vevent: ev.raw }), ev.hash, now, ev.uid);
-                        misAJour++;
-                        // événement modifié après traitement → repasse en file de revue (le lien location est conservé)
-                        if (ex.processed === 1) {
-                            db.prepare('UPDATE calendar_events SET processed = 0, action = NULL, processed_at = NULL WHERE uid = ?').run(ev.uid);
+                for (const { nom, events } of parCal) {
+                    const vus = new Set();
+                    const c = { nom, total: 0, ajoutes: 0, misAJour: 0, inchanges: 0, retires: 0, annules: 0 };
+                    for (const ev of events) {
+                        if (!ev.uid || !ev.dtstart) continue;
+                        vus.add(ev.uid);
+                        c.total++;
+                        const ex = db.prepare('SELECT uid, hash, processed, location_id, summary FROM calendar_events WHERE uid = ?').get(ev.uid);
+                        if (ex && ex.hash === ev.hash) {
+                            c.inchanges++;
+                        } else if (!ex) {
+                            ins.run(ev.uid, nom, ev.summary || '', ev.description || '', ev.location || '', ev.organizer || '',
+                                ev.dtstart.iso, ev.dtend ? ev.dtend.iso : null, ev.allday ? 1 : 0, ev.rrule || '',
+                                ev.status || 'CONFIRMED', JSON.stringify({ vevent: ev.raw, props: { uid: ev.uid, summary: ev.summary, dtstart: ev.dtstart.iso, dtend: ev.dtend ? ev.dtend.iso : null, rrule: ev.rrule, status: ev.status } }), ev.hash, now);
+                            c.ajoutes++;
+                        } else {
+                            maj.run(nom, ev.summary || '', ev.description || '', ev.location || '', ev.organizer || '',
+                                ev.dtstart.iso, ev.dtend ? ev.dtend.iso : null, ev.allday ? 1 : 0, ev.rrule || '',
+                                ev.status || 'CONFIRMED', JSON.stringify({ vevent: ev.raw }), ev.hash, now, ev.uid);
+                            c.misAJour++;
+                            // événement modifié après traitement → repasse en file de revue (le lien location est conservé)
+                            if (ex.processed === 1) {
+                                db.prepare('UPDATE calendar_events SET processed = 0, action = NULL, processed_at = NULL WHERE uid = ?').run(ev.uid);
+                            }
                         }
-                    }
-                    // Annulation côté Nextcloud → miroir : la location liée part avec, notifiée
-                    if (String(ev.status).toUpperCase() === 'CANCELLED') {
-                        const ex2 = db.prepare('SELECT location_id, summary FROM calendar_events WHERE uid = ?').get(ev.uid);
-                        if (ex2 && ex2.location_id && supprimerLocationLiee(ex2.location_id, ev.uid, ex2.summary)) annules++;
-                        db.prepare("UPDATE calendar_events SET processed = 1, action = 'ignored', processed_at = ?, location_id = NULL WHERE uid = ? AND processed = 0").run(now, ev.uid);
-                        if (ex2 && ex2.location_id) {
+                        // Annulation côté Nextcloud → miroir : la location liée part avec, notifiée
+                        if (String(ev.status).toUpperCase() === 'CANCELLED') {
+                            const ex2 = db.prepare('SELECT location_id, summary FROM calendar_events WHERE uid = ?').get(ev.uid);
+                            if (ex2 && ex2.location_id && supprimerLocationLiee(ex2.location_id, ev.uid, ex2.summary)) c.annules++;
                             db.prepare("UPDATE calendar_events SET processed = 1, action = 'ignored', processed_at = ?, location_id = NULL WHERE uid = ?").run(now, ev.uid);
                         }
                     }
-                }
-                // Événements supprimés côté Nextcloud : miroir + retrait de la ligne
-                const tous = db.prepare('SELECT uid, location_id, summary FROM calendar_events WHERE calendar = ?').all(cfg.calendar);
-                for (const r of tous) {
-                    if (vus.has(r.uid)) continue;
-                    if (r.location_id && supprimerLocationLiee(r.location_id, r.uid, r.summary)) annules++;
-                    db.prepare('DELETE FROM calendar_events WHERE uid = ?').run(r.uid);
-                    retires++;
+                    // Événements supprimés côté Nextcloud (ce calendrier) : miroir + retrait de la ligne
+                    const tous = db.prepare('SELECT uid, location_id, summary FROM calendar_events WHERE calendar = ?').all(nom);
+                    for (const r of tous) {
+                        if (vus.has(r.uid)) continue;
+                        if (r.location_id && supprimerLocationLiee(r.location_id, r.uid, r.summary)) c.annules++;
+                        db.prepare('DELETE FROM calendar_events WHERE uid = ?').run(r.uid);
+                        c.retires++;
+                    }
+                    detail.push(c);
+                    for (const k of Object.keys(totaux)) totaux[k] += c[k] || 0;
                 }
                 notifier('info',
-                    `📅 Sync calendrier Nextcloud « ${cfg.calendar} » : ${vus.size} événement(s) — ${ajoutes} ajouté(s), ${misAJour} mis à jour, ${inchanges} inchangé(s), ${retires} retiré(s)${annules ? `, ${annules} annulation(s) appliquée(s)` : ''}.`,
-                    'success', { calendar: cfg.calendar, total: vus.size, ajoutes, misAJour, inchanges, retires, annules });
-                return { total: vus.size, ajoutes, misAJour, inchanges, retires, annules };
+                    `📅 Sync Nextcloud : ${selection.length} calendrier(s) actif(s) — ${totaux.total} événement(s) : ${totaux.ajoutes} ajouté(s), ${totaux.misAJour} mis à jour, ${totaux.inchanges} inchangé(s), ${totaux.retires} retiré(s)${totaux.annules ? `, ${totaux.annules} annulation(s) appliquée(s)` : ''}.`,
+                    'success', { home: masquer(home), calendriers: detail });
+                return { ...totaux, calendriers: detail, decouverts: decouverts.length };
             })();
             res.json(resultat);
         } catch (e) {
@@ -160,13 +227,14 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
         }
     });
 
-    // ---- File de revue + historique ----
+    // ---- File de revue + historique (filtre optionnel par calendrier) ----
     api.get('/calendrier/evenements', (req, res) => {
         const filtre = String(req.query.filtre || 'non-traites');
         let sql = 'SELECT ce.*, l.titre AS location_titre FROM calendar_events ce LEFT JOIN locations l ON l.id = ce.location_id WHERE 1=1';
         const params = [];
         if (filtre === 'non-traites') { sql += ' AND ce.processed = 0 AND UPPER(ce.status) != ?'; params.push('CANCELLED'); }
         else if (filtre === 'traites') { sql += ' AND ce.processed = 1'; }
+        if (req.query.calendrier) { sql += ' AND ce.calendar = ?'; params.push(String(req.query.calendrier)); }
         if (req.query.du) { sql += ' AND substr(ce.dtstart, 1, 10) >= ?'; params.push(String(req.query.du)); }
         if (req.query.au) { sql += ' AND substr(ce.dtstart, 1, 10) <= ?'; params.push(String(req.query.au)); }
         sql += ' ORDER BY ce.dtstart ASC, ce.uid ASC';
@@ -212,6 +280,7 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
         const locationId = db.transaction(() => {
             const now = new Date().toISOString();
             let lid = ev.location_id && db.prepare('SELECT id FROM locations WHERE id = ?').get(ev.location_id) ? ev.location_id : null;
+            const existait = Boolean(lid);
             if (lid) {
                 db.prepare('UPDATE locations SET titre = ?, room_id = ?, animateur = ?, contact = ?, notes = ? WHERE id = ?')
                     .run(titre, room.id, animateur, contact, notes, lid);
@@ -225,8 +294,8 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
             for (const d of dates) ins.run(nouvelId('ld'), lid, d.date, d.slot, d.room_id ? String(d.room_id) : null, d.animateur ? String(d.animateur).trim() || null : null);
             db.prepare("UPDATE calendar_events SET processed = 1, action = 'location', location_id = ?, processed_at = ? WHERE uid = ?")
                 .run(lid, now, ev.uid);
-            notifier(lid && ev.location_id ? 'location_modifiee' : 'location_creee',
-                `🔑 Location « ${titre} » ${ev.location_id ? 'mise à jour' : 'créée'} depuis le calendrier Nextcloud (événement « ${ev.summary || ev.uid} », ${dates.length} créneau${dates.length > 1 ? 'x' : ''}).`,
+            notifier(existait ? 'location_modifiee' : 'location_creee',
+                `🔑 Location « ${titre} » ${existait ? 'mise à jour' : 'créée'} depuis le calendrier Nextcloud « ${ev.calendar || ''} » (événement « ${ev.summary || ev.uid} », ${dates.length} créneau${dates.length > 1 ? 'x' : ''}).`,
                 'success', { calendar_uid: ev.uid, location_id: lid });
             return lid;
         })();
