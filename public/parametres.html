@@ -148,7 +148,13 @@
                     <p>Locations de salles depuis le calendrier (CalDAV, lecture seule)</p>
                 </div>
             </div>
-            <p class="settings-note">Colle l'<strong>URL CalDAV d'un calendrier</strong> Nextcloud (app Calendrier → ⋯ à côté du calendrier → « Copier l'adresse CalDAV ») : <code>https://nextcloud-aweb.duckdns.org/remote.php/dav/calendars/&lt;user&gt;/&lt;calendrier&gt;/</code>. Le « home » <code>…/calendars/&lt;user&gt;/</code> en est déduit automatiquement. Les identifiants (<code>NEXTCLOUD_USER</code> / <code>NEXTCLOUD_PASS</code>, mot de passe d'application) restent dans le <code>.env</code> du serveur — jamais saisis ici, jamais renvoyés en clair.</p>
+            <p class="settings-note">Lecture seule en CalDAV du calendrier Nextcloud de l'Asbl (instance <code>https://nextcloud-aweb.duckdns.org/remote.php/dav</code>). Les identifiants restent dans le <code>.env</code> du serveur — jamais saisis ici, jamais renvoyés en clair.</p>
+            <ol class="settings-note" id="calMiseEnRoute" style="margin:0.4rem 0 0;padding-left:1.3rem;">
+                <li>Dans le <code>.env</code> du serveur : <code>NEXTCLOUD_USER</code> + <code>NEXTCLOUD_PASS</code> (mot de passe d'application Nextcloud — Nextcloud → Paramètres → Sécurité → « Créer un mot de passe d'application »).</li>
+                <li>Colle l'<strong>URL CalDAV d'un calendrier</strong> ci-dessous (app Calendrier → ⋯ à côté du calendrier → « Copier l'adresse CalDAV ») : <code>…/remote.php/dav/calendars/&lt;user&gt;/&lt;calendrier&gt;/</code> → <strong>Enregistrer</strong> (le « home » <code>…/calendars/&lt;user&gt;/</code> en est déduit automatiquement).</li>
+                <li><strong>Découvrir les calendriers</strong> → coche ceux à synchroniser → <strong>Enregistrer la sélection</strong>.</li>
+                <li>Page <strong>Locations</strong> → « 📅 Calendrier Nextcloud » → « 🔄 Synchroniser » → revue un par un (« ➕ Marquer comme location » / « Ignorer »).</li>
+            </ol>
             <div class="settings-foot">
                 <div class="form-group" style="flex:1;min-width:200px;">
                     <input type="text" id="calHomeUrl" placeholder="https://…/remote.php/dav/calendars/&lt;user&gt;/&lt;calendrier&gt;/" autocomplete="off" aria-label="URL CalDAV d'un calendrier Nextcloud">

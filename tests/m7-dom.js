@@ -871,6 +871,8 @@ if (pass2) {
         wp3.document.getElementById('calHomeUrl') && wp3.document.getElementById('calSaveBtn') &&
         wp3.document.getElementById('calClearBtn') && wp3.document.getElementById('calDiscoverBtn') &&
         wp3.document.getElementById('calList') && wp3.document.getElementById('calStatus')));
+    const miseEnRoute = wp3.document.getElementById('calMiseEnRoute');
+    verifie('carte : mise en route affichée (4 étapes : .env, lien CalDAV, découverte, Locations→sync)', Boolean(miseEnRoute) && miseEnRoute.querySelectorAll('li').length === 4 && miseEnRoute.textContent.includes('NEXTCLOUD_USER') && miseEnRoute.textContent.includes('Synchroniser'), miseEnRoute && miseEnRoute.textContent.slice(0, 80));
     verifie('parametres.html : aucune erreur JS', erreursP2.length === 0, erreursP2.join(' | '));
     wp3.document.getElementById('calHomeUrl').value = 'http://127.0.0.1:32993/remote.php/dav/calendars/adw/locations/';
     wp3.document.getElementById('calSaveBtn').click();
