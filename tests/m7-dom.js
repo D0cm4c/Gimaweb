@@ -124,7 +124,7 @@ for (const p of PAGES) {
     const lien = footer && footer.querySelector('a.side-external');
     const ordre = footer && [...footer.children].indexOf(v) < [...footer.children].indexOf(lien);
     verifie('sidebar : bloc version présent avant le lien atelierduweb.be', Boolean(v && lien && ordre), v && v.textContent);
-    verifie('sidebar : « Gimaweb v1.5.26 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.5.26', v && v.textContent);
+    verifie('sidebar : « Gimaweb v1.5.27 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.5.27', v && v.textContent);
 }
 
 // ---- 1ter) membre.html?id=… avec un VRAI membre : la fiche se rend sans erreur
@@ -373,6 +373,44 @@ for (const p of PAGES) {
         verifie('membres.html#edit= : « Annuel » → fin = début + 1 an EXACT (2028-06-15) — même règle que la modale renew (décision 1b)', en.value === '2028-06-15', en.value);
         verifie('membres.html#edit= : aucune erreur JS', erreursEdit.length === 0, erreursEdit.join(' | '));
     }
+
+// ---- 1duodecies) v1.5.26 — membres.html : filtre « ⏳ Attente » (liste(s) d'attente, toutes formations)
+{
+    // un membre sur une liste d'attente (formation au titre libre), les autres non
+    const ck = etatCookies.value;
+    const tous2 = await (await fetch(`${origine}/api/membres`)).json();
+    const cible = (tous2 || []).find((m) => (m.last_name || '').toLowerCase().includes('niqueur')) || (tous2 || [])[0];
+    const poseAttente = await fetch(`${origine}/api/listes-attente`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: ck },
+        body: JSON.stringify({ member_id: cible.id, formation_title: 'Test filtre attente v1.5.26' })
+    });
+    verifie('attente : pose sur liste d\u2019attente acceptée (titre libre)', poseAttente.status === 201 || poseAttente.status === 200, poseAttente.status);
+    const apresPose = await (await fetch(`${origine}/api/membres`)).json();
+    const cibleApres = (apresPose || []).find((m) => m.id === cible.id);
+    verifie('attente : GET /api/membres expose attente_count (>= 1 pour la cible)',
+        cibleApres && Number(cibleApres.attente_count) >= 1, cibleApres && cibleApres.attente_count);
+    const autres = (apresPose || []).filter((m) => m.id !== cible.id);
+    verifie('attente : les membres hors liste restent à 0 (ou absence)', autres.every((m) => !m.attente_count || Number(m.attente_count) === 0));
+    // DOM : clic réel sur le bouton filtre → seuls les membres en attente s\u2019affichent
+    const { errors: erreursAtt, window: watt } = await chargerPage('membres.html');
+    await new Promise((r) => setTimeout(r, 900));
+    const btnAttente = watt.document.querySelector('[data-filter="waitlist"]');
+    verifie('membres.html : bouton filtre « Attente » présent', Boolean(btnAttente));
+    const attendus = (apresPose || []).filter((m) => Number(m.attente_count) > 0).length;
+    btnAttente.click();
+    await new Promise((r) => setTimeout(r, 600));
+    const cartes = watt.document.querySelectorAll('.member-card, .member-row');
+    verifie('membres.html : filtre Attente → exactement les membres en attente (toutes formations confondues)',
+        cartes.length === attendus && attendus >= 1, attendus + ' attendu(s) -> ' + cartes.length + ' affiché(s)');
+    const nomsAffiches = [...cartes].map((c) => (c.textContent || '').toLowerCase());
+    verifie('membres.html : filtre Attente ← la cible est listée', nomsAffiches.some((t) => t.includes('niqueur') || t.includes(String((cible.first_name || '')).toLowerCase())), nomsAffiches.join(' | ').slice(0, 120));
+    verifie('membres.html : filtre Attente actif (bouton .active)', btnAttente.classList.contains('active'));
+    verifie('membres.html : filtre Attente sans erreur JS', erreursAtt.length === 0, erreursAtt.join(' | '));
+    watt.document.querySelector('[data-filter="all"]').click();
+    await new Promise((r) => setTimeout(r, 400));
+    verifie('membres.html : retour à « Tous » restaure la liste complète',
+        watt.document.querySelectorAll('.member-card, .member-row').length === (apresPose || []).length);
+}
 }
 
 // ---- 1douze) v1.5.17 — barre de filtres de membres.html : « Pointer une visite » + « Renouveler un abo » (pas de nouveau hero)
