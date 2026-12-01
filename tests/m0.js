@@ -101,7 +101,7 @@ await new Promise(r => setTimeout(r, 300));
 const Database = (await import('better-sqlite3')).default;
 const db = new Database('data-tests/gimaweb-m0.db');
 const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(r => r.name);
-verifie('20 tables créées (v1.5.24 : + audit_log)', tables.length === 20 && tables.includes('settings') && tables.includes('locations') && tables.includes('location_dates') && tables.includes('audit_log'), tables.join(','));
+verifie('21 tables créées (v1.6.0 : + calendar_events)', tables.length === 21 && tables.includes('settings') && tables.includes('locations') && tables.includes('location_dates') && tables.includes('audit_log') && tables.includes('calendar_events'), tables.join(','));
 const salles = db.prepare('SELECT name, capacity FROM rooms ORDER BY sort_order').all();
 verifie('salles 15/8/25', salles.map(s => s.capacity).join(',') === '15,8,25', JSON.stringify(salles));
 

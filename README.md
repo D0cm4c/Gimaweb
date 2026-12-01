@@ -13,7 +13,7 @@
 | [`AGENTS.md`](AGENTS.md) | Règles pour les sessions IA |
 | [`docs/CONCEPTION.md`](docs/CONCEPTION.md) | Phase de pré-production : architecture, options pesées, décisions figées / à valider, plan M0→M5 |
 | [`docs/CONTRAT-API.md`](docs/CONTRAT-API.md) | Contrat de l'API REST (miroir de l'issue app #150) |
-| [`server/schema.sql`](server/schema.sql) | Schéma SQLite consolidé (16 tables, base de départ) |
+| [`server/schema.sql`](server/schema.sql) | Schéma SQLite consolidé (21 tables : 16 maquette + `settings`, `audit_log`, `calendar_events` v1.6.0…) |
 | [`docs/CHARTE-GRAPHIQUE.html`](docs/CHARTE-GRAPHIQUE.html) | La charte design qui fait foi |
 | [`docs/ADMINISTRATION.md`](docs/ADMINISTRATION.md) | Installation serveur, systemd + sauvegarde nocturne 02:30, restauration |
 

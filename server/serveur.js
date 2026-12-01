@@ -14,6 +14,7 @@ import { creerApiNotifications } from './api-notifications.js';
 import { creerApiBookings } from './api-bookings.js';
 import { creerApiTickets } from './api-tickets.js';
 import { creerApiLocations } from './api-locations.js';
+import { creerApiCalendrier } from './api-calendrier.js';
 import { creerApiAgregats } from './api-agregats.js';
 import { creerApiSauvegarde, adopterRemplacementAuDemarrage } from './sauvegarde.js';
 import fs from 'fs';
@@ -52,6 +53,10 @@ if (ldRoomCol.n === 0) db.exec('ALTER TABLE location_dates ADD COLUMN room_id TE
 // Migration v1.5.8 : location_dates.gagne animateur optionnel (animateur par date) sur les bases existantes
 const ldAnimCol = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('location_dates') WHERE name = 'animateur'").get();
 if (ldAnimCol.n === 0) db.exec('ALTER TABLE location_dates ADD COLUMN animateur TEXT;');
+
+// Migration v1.6.0 : locations.gagne calendar_uid (lien vers l'événement Nextcloud source, NULL = saisie manuelle)
+const locUidCol = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('locations') WHERE name = 'calendar_uid'").get();
+if (locUidCol.n === 0) db.exec('ALTER TABLE locations ADD COLUMN calendar_uid TEXT;');
 
 // Migration M5c : visits.member_id devient nullable (visites anonymes) sur les bases existantes
 const memberIdNullable = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('visits') WHERE name = 'member_id' AND [notnull] = 0").get();
@@ -227,6 +232,7 @@ app.use('/api', creerApiNotifications(db));
 app.use('/api', creerApiBookings(db, { notifier, prochainNumero }));
 app.use('/api', creerApiTickets(db, { sessionValide, notifier }));
 app.use('/api', creerApiLocations(db, { sessionValide, notifier }));
+app.use('/api', creerApiCalendrier(db, { sessionValide, notifier }));
 app.use('/api', creerApiAgregats(db));
 app.use('/api', creerApiSauvegarde({ sessionValide, notifier, dbPath: DB_PATH }));
 app.use('/api', salles.api);
