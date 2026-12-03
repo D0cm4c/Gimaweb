@@ -234,8 +234,17 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
                 const data = await r.json();
                 // enveloppe plugin { version, count, items } (contrat réel) ou tableau brut (rétro-compat)
                 const items = Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []);
-                const nouveaux = items.map(normaliserBookingPull).filter((b) => b.id != null && !vus.has(String(b.id)));
-                for (const b of nouveaux) vus.add(String(b.id));
+                // v1.6.8 : dédoublonnage par id DANS la page aussi (1re occurrence gagne) —
+                // sinon un doublon dans la réponse écrasait le statut (ex. trash écrasé par publish)
+                const nouveaux = [];
+                for (const raw of items) {
+                    const b = normaliserBookingPull(raw);
+                    if (b.id == null) continue;
+                    const k = String(b.id);
+                    if (vus.has(k)) continue;
+                    vus.add(k);
+                    nouveaux.push(b);
+                }
                 recus.push(...nouveaux);
                 if (items.length < 100 || !nouveaux.length) break;
             }

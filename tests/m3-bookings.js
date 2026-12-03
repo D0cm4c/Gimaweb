@@ -16,7 +16,9 @@ const mockWp = http.createServer((req, res) => {
         if ((req.headers['x-adw-secret'] || '') !== 's3cr3t-adw') { res.statusCode = 401; return res.end('{}'); }
         const items = [
             { id: 'bk-p1', event_id: '301', event_title: 'WordPress débutant', date: '2026-11-24 10:00:00', created: '2026-11-24 08:00:00', modified: '2026-11-24 08:00:00', name: 'Pull Test', email: 'pull@test.be', count: 1, status: 'publish', member_no: null, fields: {} },
-            { id: 'bk-p2', event_id: '301', event_title: 'WordPress débutant', date: '2026-11-25 10:00:00', created: '2026-11-25 08:00:00', modified: '2026-11-25 08:00:00', name: 'Annulé Test', email: 'annule@test.be', count: 1, status: 'trash', member_no: null, fields: {} }
+            { id: 'bk-p2', event_id: '301', event_title: 'WordPress débutant', date: '2026-11-25 10:00:00', created: '2026-11-25 08:00:00', modified: '2026-11-25 08:00:00', name: 'Annulé Test', email: 'annule@test.be', count: 1, status: 'trash', member_no: null, fields: {} },
+            // doublon intra-page de bk-p1 (1re occurrence gagne, pas de re-écriture du statut)
+            { id: 'bk-p1', event_id: '301', event_title: 'WordPress débutant', date: '2026-11-24 10:00:00', created: '2026-11-24 08:00:00', modified: '2026-11-24 08:00:00', name: 'Pull Test', email: 'pull@test.be', count: 1, status: 'publish', member_no: null, fields: {} }
         ];
         return res.end(JSON.stringify({ version: '0.6.1', count: items.length, items }));
     }
@@ -211,7 +213,7 @@ try {
     const cookie3 = (co3.headers.get('set-cookie') || '').split(';')[0];
     const avecCookie3 = (opts) => ({ ...opts, headers: { ...(opts.headers || {}), Cookie: cookie3 } });
     const pull1 = await fetchApi('/api/bookings/sync-pull', avecCookie3(json('POST')));
-    verifie('sync-pull admin → 200, 2 réservations reçues du site (enveloppe plugin)', pull1.status === 200 && pull1.body.recus === 2 && pull1.body.ajoutes === 2, pull1.body);
+    verifie('sync-pull admin → 200, recus 2 (doublon intra-page ignoré), ajoutes 2', pull1.status === 200 && pull1.body.recus === 2 && pull1.body.ajoutes === 2, pull1.body);
     const pull2 = await fetchApi('/api/bookings/sync-pull', avecCookie3(json('POST')));
     verifie('2e pull (since) → idempotent, 0 ajouté', pull2.status === 200 && pull2.body.ajoutes === 0 && pull2.body.misAJour === 2, pull2.body);
     const qPull = await fetchApi('/api/bookings/non-traites');
