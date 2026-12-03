@@ -553,3 +553,7 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - **R\u00e8gles** : (1) toute route `/api/calendrier/*` exige `sessionValide` \u2014 y compris les GET ; (2) aucun secret en clair dans `settings` : passer par `chiffrerSecret`/`dechiffrerSecret` (`server/secrets.js`, AES-256-GCM, cl\u00e9 d\u00e9riv\u00e9e de `ADMIN_HASH_SHA256`) avec migration transparente des anciennes valeurs en clair ; (3) tout fetch sortant vers un service externe part avec `signal: AbortSignal.timeout(...)`.
 - Changer le mot de passe admin = les secrets chiffr\u00e9s deviennent illisibles (s\u00fbr par d\u00e9faut) : ils sont alors trait\u00e9s comme absents, \u00e0 ressaisir dans Param\u00e8tres.
 - Reste ouvert (hors p\u00e9rim\u00e8tre de ce hotfix) : timeout sur les fetch de `mec.js` et `sauvegarde.js`. Version **1.6.2**.
+
+## Session ad0050 — libellé du bouton « Visite anonyme » (modale de pointage)
+
+- Demande utilisateur : la mention « (1 €) » est retirée du bouton `anonVisitBtn` de la modale de pointage du dashboard (`public/index.html`). Le tarif de 1 € reste appliqué côté serveur (`TARIFS.visite`) — seul l'affichage change. Changement identique dans la maquette (repo app, `index.html`). Aucun test ne référait au libellé du bouton.
