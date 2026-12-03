@@ -1,13 +1,28 @@
 // Test fonctionnel M3 : notifications + réservations du site (secret, matching, miroir, validation humaine)
 import { spawn } from 'child_process';
+import http from 'http';
 import crypto from 'crypto';
 import fs from 'fs';
 
 const hash = crypto.createHash('sha256').update('chantier', 'utf8').digest('hex');
 fs.rmSync('data-tests', { recursive: true, force: true });
 
+// Mock WP : endpoint pull du plugin (issue #75) — vérifie le header X-ADW-Secret
+const mockWp = http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url.startsWith('/wp-json/adw-mec/v1/inscriptions')) {
+        if ((req.headers['x-adw-secret'] || '') !== 'pull-secret') { res.statusCode = 401; return res.end('{}'); }
+        return res.end(JSON.stringify([
+            { id: 'bk-p1', event_id: '301', member_no: null, first_name: 'Pull', last_name: 'Test', email: 'pull@test.be', booked_at: '2026-11-24 10:00:00', status: 'CONFIRMED' }
+        ]));
+    }
+    res.statusCode = 404; res.end('{}');
+});
+await new Promise((r) => mockWp.listen(32997, '127.0.0.1', r));
+
 const srv = spawn('node', ['server/serveur.js'], {
-    env: { ...process.env, DB_PATH: 'data-tests/gimaweb-m3-bookings.db', PORT: '32128', ADMIN_HASH_SHA256: hash, BOOKINGS_SECRET: 's3cr3t-adw' },
+    env: { ...process.env, DB_PATH: 'data-tests/gimaweb-m3-bookings.db', PORT: '32128', ADMIN_HASH_SHA256: hash, BOOKINGS_SECRET: 's3cr3t-adw',
+        WP_BASE: 'http://127.0.0.1:32997/wp-json/wp/v2', ADW_PULL_SECRET: 'pull-secret' },
     stdio: ['ignore', 'pipe', 'pipe']
 });
 let erreurs = '';
@@ -162,6 +177,16 @@ try {
     const auto2 = await fetchApi('/api/bookings/traitement-automatique', json('POST'));
     verifie('auto-traitement : bk-99 rattaché automatiquement', auto2.status === 200 && auto2.body.traites === 1, auto2.body);
 
+    // issue #75 : pull de réconciliation (session admin + X-ADW-Secret côté serveur)
+    verifie('sync-pull sans session → 401', (await fetchApi('/api/bookings/sync-pull', json('POST'))).status === 401);
+    const co3 = await fetch('http://127.0.0.1:32128/api/auth/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'chantier' }) });
+    const cookie3 = (co3.headers.get('set-cookie') || '').split(';')[0];
+    const avecCookie3 = (opts) => ({ ...opts, headers: { ...(opts.headers || {}), Cookie: cookie3 } });
+    const pull1 = await fetchApi('/api/bookings/sync-pull', avecCookie3(json('POST')));
+    verifie('sync-pull admin → 200, 1 réservation reçue du site', pull1.status === 200 && pull1.body.recus === 1 && pull1.body.ajoutes === 1, pull1.body);
+    const pull2 = await fetchApi('/api/bookings/sync-pull', avecCookie3(json('POST')));
+    verifie('2e pull (since) → idempotent, 0 ajouté', pull2.status === 200 && pull2.body.ajoutes === 0 && pull2.body.misAJour === 1, pull2.body);
+
     const nonLivree = await fetchApi('/api/inconnu');
     verifie('endpoint inconnu → 501', nonLivree.status === 501);
 } catch (e) {
@@ -169,6 +194,7 @@ try {
 }
 if (erreurs) console.log('stderr serveur :', erreurs);
 srv.kill();
+mockWp.close();
 await new Promise(r => setTimeout(r, 300));
 console.log(`\n${ok}/${tout} vérifications réussies`);
 process.exit(ok === tout ? 0 : 1);

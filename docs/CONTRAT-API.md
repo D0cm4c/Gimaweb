@@ -75,7 +75,7 @@ Parseur serveur sans dépendance (`server/import-xml.js`), mappings identiques �
 | `matchBookingToMember(booking)` | **matching hiérarchique : n° de membre > email exact (LOWER) > nom+prénom (candidats, jamais auto) > création** |
 | `applyMirror()` | le site vend, l'app gère : désinscription locale auto quand la résa est annulée côté site — toujours notifiée |
 
-→ `POST /api/bookings/upsert` (protégé par le secret du plugin) · `GET /api/bookings/non-traites` · `PUT /api/bookings/:id/traitement` · matching exécuté serveur.
+→ `POST /api/bookings/upsert` (protégé par le secret du plugin) · `POST /api/bookings/sync-pull` (session admin — pull de secours : tire `GET /wp-json/adw-mec/v1/inscriptions?since=…` avec `X-ADW-Secret: ADW_PULL_SECRET`, idempotent via `since`) · `GET /api/bookings/non-traites` · `PUT /api/bookings/:id/traitement` · matching exécuté serveur.
 
 ### Salles, Suggestions, Tickets, Équipe
 `listRooms/addRoom/renameRoom/deleteRoom` → `GET/POST/PUT/DELETE /api/salles` · `addSuggestion/listSuggestions/openSuggestionsCount/setSuggestionStatus` → `/api/suggestions` · `addTicket/getTicket/listTickets/updateTicket/deleteTicket/addTicketComment/listTicketComments` → `/api/tickets` (+ `/comments`) · `listTeamMembers/addTeamMember/deleteTeamMember` → `/api/equipe`.

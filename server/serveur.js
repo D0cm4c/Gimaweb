@@ -60,6 +60,9 @@ if (ldAnimCol.n === 0) db.exec('ALTER TABLE location_dates ADD COLUMN animateur 
 const locUidCol = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('locations') WHERE name = 'calendar_uid'").get();
 if (locUidCol.n === 0) db.exec('ALTER TABLE locations ADD COLUMN calendar_uid TEXT;');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_locations_calendar_uid ON locations(calendar_uid);');
+// Migration v1.6.5 : formations.mec_availability (JSON wp-json) — colonne d'abord, jamais d'index ici
+const mecAvailCol = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('formations') WHERE name = 'mec_availability'").get();
+if (mecAvailCol.n === 0) db.exec('ALTER TABLE formations ADD COLUMN mec_availability TEXT;');
 
 // Migration M5c : visits.member_id devient nullable (visites anonymes) sur les bases existantes
 const memberIdNullable = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('visits') WHERE name = 'member_id' AND [notnull] = 0").get();
@@ -232,7 +235,7 @@ const prochainNumero = () => {
     return n <= 9999 ? n : null;
 };
 app.use('/api', creerApiNotifications(db));
-app.use('/api', creerApiBookings(db, { notifier, prochainNumero }));
+app.use('/api', creerApiBookings(db, { notifier, prochainNumero, sessionValide }));
 app.use('/api', creerApiTickets(db, { sessionValide, notifier }));
 app.use('/api', creerApiLocations(db, { sessionValide, notifier }));
 app.use('/api', creerApiCalendrier(db, { sessionValide, notifier }));

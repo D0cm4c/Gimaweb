@@ -9,7 +9,7 @@ const nouvelId = (p) => `${p}-${Date.now().toString(36)}${crypto.randomBytes(3).
 
 const normaliserNom = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 
-export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () => null } = {}) => {
+export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () => null, sessionValide = () => false } = {}) => {
     const api = express.Router();
 
     // ---- Garde : endpoint appelé par le plugin WP avec un secret server-to-server ----
@@ -99,21 +99,13 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
         })();
     };
 
-    // ---- Réception (plugin WP, server-to-server, secret) ----
-    api.post('/bookings/upsert', (req, res) => {
-        if (!BOOKINGS_SECRET) {
-            return res.status(503).json({ erreur: 'BOOKINGS_SECRET non configuré sur le serveur.' });
-        }
-        if (!secretOk(req)) return res.status(401).json({ erreur: 'Secret invalide.' });
-        const bookings = req.body;
-        if (!Array.isArray(bookings) || !bookings.length) {
-            return res.status(400).json({ erreur: 'bookings : [{ id, event_id, first_name, last_name, email, booked_at, status, member_no? }] requis.' });
-        }
+    // Upsert atomique d'une liste de réservations (push plugin ET pull de secours partagent ça)
+    const appliquerUpsert = (bookings) => {
         const now = new Date().toISOString();
         let ajoutes = 0, misAJour = 0;
         db.transaction(() => {
             for (const b of bookings) {
-                if (!b.id) continue;
+                if (!b || b.id == null) continue;
                 const existing = db.prepare('SELECT id FROM bookings_remote WHERE id = ?').get(String(b.id));
                 if (existing) {
                     db.prepare(
@@ -129,9 +121,55 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
                 }
             }
         })();
+        return { ajoutes, misAJour };
+    };
+
+    // ---- Réception (plugin WP, server-to-server, secret) ----
+    api.post('/bookings/upsert', (req, res) => {
+        if (!BOOKINGS_SECRET) {
+            return res.status(503).json({ erreur: 'BOOKINGS_SECRET non configuré sur le serveur.' });
+        }
+        if (!secretOk(req)) return res.status(401).json({ erreur: 'Secret invalide.' });
+        const bookings = req.body;
+        if (!Array.isArray(bookings) || !bookings.length) {
+            return res.status(400).json({ erreur: 'bookings : [{ id, event_id, first_name, last_name, email, booked_at, status, member_no? }] requis.' });
+        }
+        const { ajoutes, misAJour } = appliquerUpsert(bookings);
         const retraits = appliquerMiroir();
         notifier('info', `📥 ${ajoutes} réservation(s) récupérée(s) du site (${misAJour} mise(s) à jour).`, 'info', { ajoutes, misAJour });
         res.json({ ajoutes, misAJour, desinscriptions: retraits.length, retraits });
+    });
+
+    // ---- Pull de secours (issue #75) : le serveur TIRE les inscriptions depuis le plugin WP ----
+    // GET {origine WP}/wp-json/adw-mec/v1/inscriptions?since=<dernier synced_at>&per_page=100&page=N
+    // header X-ADW-Secret = ADW_PULL_SECRET (.env, même valeur que côté WP). Garde session admin.
+    api.post('/bookings/sync-pull', async (req, res) => {
+        if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
+        const pullSecret = process.env.ADW_PULL_SECRET || '';
+        const wpBase = process.env.WP_BASE || '';
+        if (!pullSecret || !wpBase) return res.status(503).json({ erreur: 'ADW_PULL_SECRET / WP_BASE non configurés dans le .env du serveur.' });
+        try {
+            const origine = new URL(wpBase).origin;
+            const depuis = db.prepare('SELECT MAX(synced_at) AS m FROM bookings_remote').get();
+            const since = (depuis && depuis.m) ? depuis.m : '1970-01-01 00:00:00';
+            const recus = [];
+            for (let page = 1; page <= 20; page++) {
+                const url = `${origine}/wp-json/adw-mec/v1/inscriptions?since=${encodeURIComponent(since)}&per_page=100&page=${page}`;
+                const r = await fetch(url, { headers: { Accept: 'application/json', 'X-ADW-Secret': pullSecret }, signal: AbortSignal.timeout(15000) });
+                if (!r.ok) return res.status(502).json({ erreur: `Pull WP impossible (HTTP ${r.status}).` });
+                const items = await r.json();
+                if (!Array.isArray(items) || !items.length) break;
+                recus.push(...items);
+                if (items.length < 100) break;
+            }
+            const { ajoutes, misAJour } = appliquerUpsert(recus);
+            const retraits = appliquerMiroir();
+            notifier('info', `🔄 Réconciliation pull : ${recus.length} réservation(s) lue(s) sur le site depuis ${since.slice(0, 10)} (${ajoutes} ajoutée(s), ${misAJour} maj).`, 'info', { recus: recus.length, ajoutes, misAJour });
+            res.json({ recus: recus.length, ajoutes, misAJour, desinscriptions: retraits.length, depuis: since });
+        } catch (e) {
+            console.error('[gimaweb] sync-pull bookings :', e && e.message ? e.message : e);
+            res.status(502).json({ erreur: 'Pull WP impossible (site injoignable ou secret refusé ?).' });
+        }
     });
 
     // ---- File de validation (écran humain) : chaque item avec son match calculé ----

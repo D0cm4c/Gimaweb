@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS formations (
     organizer TEXT,
     location TEXT,
     labels TEXT,
+    mec_availability TEXT,                  -- v1.6.5 : JSON wp-json mec_availability {limit, booked, left, full, unlimited} (fallback « Complet » issue #75)
     room_id TEXT,
     synced_at TEXT,
     created_at TEXT DEFAULT (datetime('now'))
