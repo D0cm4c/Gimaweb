@@ -4,6 +4,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import { chargerFormations } from './mec.js';
+import { chiffrerSecret, dechiffrerSecret } from './secrets.js';
 
 const nouvelId = (p) => `${p}-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
@@ -27,7 +28,15 @@ export const creerApiFormations = (db, { apresSync = null, sessionValide = () =>
         const env = (process.env.MEC_API_KEY || '').trim();
         if (env) return env;
         const r = db.prepare("SELECT value FROM settings WHERE key = 'mec_api_key'").get();
-        return r ? String(r.value || '').trim() : '';
+        if (!r) return '';
+        let v = String(r.value || '').trim();
+        // v1.6.2 : la clé est stockée CHIFFRÉE (secrets.js) — migration transparente d'une valeur
+        // écrite en clair avant v1.6.2 : rechiffrée à la première lecture
+        if (v && !v.startsWith('v1:')) {
+            v = chiffrerSecret(v);
+            db.prepare("INSERT INTO settings (key, value) VALUES ('mec_api_key', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(v);
+        }
+        return dechiffrerSecret(v);
     };
 
     const synchroniser = async () => {
@@ -133,7 +142,7 @@ export const creerApiFormations = (db, { apresSync = null, sessionValide = () =>
             return res.json({ presente: false, masquee: '' });
         }
         if (cle.length < 8) return res.status(400).json({ erreur: 'Cette clé semble trop courte.' });
-        db.prepare("INSERT INTO settings (key, value) VALUES ('mec_api_key', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(cle);
+        db.prepare("INSERT INTO settings (key, value) VALUES ('mec_api_key', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(chiffrerSecret(cle));
         journaliser('🔑 Clé API M.E. Calendar enregistrée (' + cle.slice(0, 4) + '…' + cle.slice(-4) + ') — la sync utilisera l\u2019API officielle du site (lecture seule, dates exactes).');
         res.json({ presente: true, masquee: cle.slice(0, 4) + '…' + cle.slice(-4), source: 'settings' });
     });

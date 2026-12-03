@@ -105,5 +105,32 @@ verifie('21 tables créées (v1.6.0 : + calendar_events)', tables.length === 21 
 const salles = db.prepare('SELECT name, capacity FROM rooms ORDER BY sort_order').all();
 verifie('salles 15/8/25', salles.map(s => s.capacity).join(',') === '15,8,25', JSON.stringify(salles));
 
+// HOTFIX v1.6.0 : une base ANTÉRIEURE (locations sans calendar_uid) doit démarrer quand même.
+// L'index unique idx_locations_calendar_uid est créé APRÈS la migration ALTER dans serveur.js,
+// jamais dans schema.sql (sinon « no such column: calendar_uid » au boot sur base existante).
+{
+    const dbA = new Database('data-tests/gimaweb-m0-ancienne.db');
+    dbA.exec(`CREATE TABLE locations (id TEXT PRIMARY KEY, titre TEXT NOT NULL, room_id TEXT, animateur TEXT, contact TEXT, notes TEXT, created_at TEXT);
+              CREATE TABLE location_dates (id TEXT PRIMARY KEY, location_id TEXT NOT NULL, date TEXT NOT NULL, slot TEXT NOT NULL, UNIQUE(location_id, date, slot));`);
+    dbA.close();
+    const srv2 = spawn('node', ['server/serveur.js'], {
+        env: { ...process.env, DB_PATH: 'data-tests/gimaweb-m0-ancienne.db', PORT: '32124', ADMIN_HASH_SHA256: hash },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+    let bootOk = false;
+    for (let i = 0; i < 50; i++) {
+        try { const r = await fetch('http://127.0.0.1:32124/api/sante'); if (r.ok) { bootOk = true; break; } } catch { await new Promise(r => setTimeout(r, 100)); }
+    }
+    verifie('base ancienne (sans calendar_uid) → boot OK (hotfix v1.6.0)', bootOk);
+    srv2.kill();
+    await new Promise(r => setTimeout(r, 400));
+    const db2 = new Database('data-tests/gimaweb-m0-ancienne.db');
+    const cols = db2.prepare("SELECT name FROM pragma_table_info('locations')").all().map(r => r.name);
+    const idx = db2.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_locations_calendar_uid'").all();
+    const tables2 = db2.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name);
+    verifie('migration v1.6.0 au boot : colonne calendar_uid + index unique + calendar_events', cols.includes('calendar_uid') && idx.length === 1 && tables2.includes('calendar_events'), cols.join(',') + ' | idx=' + idx.length);
+    db2.close();
+}
+
 console.log(`\n${ok}/${tout} vérifications réussies`);
 process.exit(ok === tout ? 0 : 1);

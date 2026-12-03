@@ -213,7 +213,9 @@ CREATE TABLE IF NOT EXISTS locations (
     created_at TEXT,
     calendar_uid TEXT                      -- v1.6.0 : UID iCal de l'événement Nextcloud source (NULL = saisie manuelle)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_locations_calendar_uid ON locations(calendar_uid);
+-- PAS d'index ici sur calendar_uid : sur une base existante (sans la colonne), schema.sql
+-- plante au boot (CREATE TABLE en no-op, CREATE INDEX en erreur). L'index est créé dans
+-- serveur.js APRÈS la migration ALTER (voir migration v1.6.0).
 CREATE TABLE IF NOT EXISTS location_dates (
     id TEXT PRIMARY KEY,
     location_id TEXT NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
