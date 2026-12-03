@@ -144,6 +144,25 @@ body {
 
 .nav-ico { font-size: 1.05rem; width: 22px; text-align: center; }
 
+/* Sous-menu contextuel de la sidebar (ex. ancres des cartes sur parametres.html) */
+.side-subnav {
+    display: flex; flex-direction: column;
+    margin: 0.15rem 0 0.5rem 1.35rem;
+    padding-left: 0.65rem;
+    border-left: 2px solid var(--side-bg-2);
+}
+.side-subnav a {
+    font-size: 0.8rem; font-weight: 500;
+    color: var(--side-text);
+    text-decoration: none;
+    padding: 0.18rem 0.45rem;
+    border-radius: var(--radius-sm);
+}
+.side-subnav a:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
+
+/* ancres vers les cartes de Paramètres : ne pas passer sous la topbar sticky */
+.settings-card { scroll-margin-top: 96px; }
+
 .sidebar-footer {
     padding: 1rem 1.2rem;
     border-top: 1px solid rgba(255, 255, 255, 0.08);

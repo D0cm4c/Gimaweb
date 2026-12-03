@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://atelierduweb.be; frame-ancestors 'none'; base-uri 'self'; form-action 'self'">
     <title>Paramètres — Atelier du Web</title>
-    <link rel="stylesheet" href="styles.css?v=92">
+    <link rel="stylesheet" href="styles.css?v=94">
     <link rel="icon" href="assets/icons/favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
     <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
@@ -29,7 +29,7 @@
 
         <h2 class="settings-group-title">💾 Sauvegarde</h2>
         <div class="settings-group">
-                <section class="settings-card" aria-labelledby="backupTitle">
+                <section class="settings-card" id="card-backup" aria-labelledby="backupTitle">
             <div class="settings-head">
                 <span class="settings-ico orange" aria-hidden="true">💾</span>
                 <div>
@@ -49,7 +49,7 @@
 
         <h2 class="settings-group-title">🧑‍🔧 Équipe &amp; salles</h2>
         <div class="settings-group">
-                <section class="settings-card" aria-labelledby="teamTitle">
+                <section class="settings-card" id="card-equipe" aria-labelledby="teamTitle">
             <div class="settings-head">
                 <span class="settings-ico blue" aria-hidden="true">🧑‍🔧</span>
                 <div>
@@ -67,7 +67,7 @@
             </div>
         </section>
 
-        <section class="settings-card" aria-labelledby="formateursTitle">
+        <section class="settings-card" id="card-formateurs" aria-labelledby="formateursTitle">
             <div class="settings-head">
                 <span class="settings-ico green" aria-hidden="true">🎤</span>
                 <div>
@@ -78,7 +78,7 @@
             <p class="settings-note">Liste automatique, alimentée par la synchronisation du site (atelierduweb.be) — elle suit les événements à venir. Rien à gérer ici : les organisateurs apparaissent quand ils animent une session programmée.</p>
             <ul class="settings-list" id="formateursListe"></ul>
         </section>
-                <section class="settings-card" aria-labelledby="roomsTitle">
+                <section class="settings-card" id="card-salles" aria-labelledby="roomsTitle">
             <div class="settings-head">
                 <span class="settings-ico blue" aria-hidden="true">🏫</span>
                 <div>
@@ -102,7 +102,7 @@
 
         <h2 class="settings-group-title">🔌 Intégrations</h2>
         <div class="settings-group">
-                <section class="settings-card" aria-labelledby="mecTitle">
+                <section class="settings-card" id="card-mec" aria-labelledby="mecTitle">
             <div class="settings-head">
                 <span class="settings-ico orange" aria-hidden="true">🔑</span>
                 <div>
@@ -121,7 +121,7 @@
             <p class="form-hint" id="mecKeyStatus" style="margin-top:0.7rem;margin-bottom:0;"></p>
         </section>
 
-        <section class="settings-card" aria-labelledby="adwSecretTitle">
+        <section class="settings-card" id="card-plugin" aria-labelledby="adwSecretTitle">
             <div class="settings-head">
                 <span class="settings-ico orange" aria-hidden="true">🔐</span>
                 <div>
@@ -140,7 +140,7 @@
             <p class="form-hint" id="adwSecretStatus" style="margin-top:0.7rem;margin-bottom:0;"></p>
         </section>
 
-        <section class="settings-card" aria-labelledby="calTitle">
+        <section class="settings-card" id="card-calendrier" aria-labelledby="calTitle">
             <div class="settings-head">
                 <span class="settings-ico green" aria-hidden="true">📅</span>
                 <div>
@@ -148,13 +148,7 @@
                     <p>Locations de salles depuis le calendrier (CalDAV, lecture seule)</p>
                 </div>
             </div>
-            <p class="settings-note">Connexion en CalDAV (lecture seule) au Nextcloud de l'Asbl (instance <code>https://nextcloud-aweb.duckdns.org/remote.php/dav</code>). Tu te connectes <strong>ici</strong> : utilisateur + mot de passe d'application, stockés côté serveur et affichés masqués — jamais renvoyés en clair. Le <code>.env</code> du serveur (<code>NEXTCLOUD_USER</code> / <code>NEXTCLOUD_PASS</code>) reste possible et est prioritaire s'il est rempli.</p>
-            <ol class="settings-note" id="calMiseEnRoute" style="margin:0.4rem 0 0;padding-left:1.3rem;">
-                <li><strong>Identifiants ci-dessous</strong> : utilisateur + mot de passe d'application Nextcloud (Nextcloud → Paramètres → Sécurité → « Créer un mot de passe d'application ») → <strong>Enregistrer</strong>.</li>
-                <li>Colle l'<strong>URL CalDAV d'un calendrier</strong> (app Calendrier → ⋯ à côté du calendrier → « Copier l'adresse CalDAV ») : <code>…/remote.php/dav/calendars/&lt;user&gt;/&lt;calendrier&gt;/</code> → <strong>Enregistrer</strong> (le « home » <code>…/calendars/&lt;user&gt;/</code> en est déduit automatiquement).</li>
-                <li><strong>Découvrir les calendriers</strong> → coche ceux à synchroniser → <strong>Enregistrer la sélection</strong>.</li>
-                <li>Page <strong>Locations</strong> → « 📅 Calendrier Nextcloud » → « 🔄 Synchroniser » → revue un par un (« ➕ Marquer comme location » / « Ignorer »).</li>
-            </ol>
+            <p class="settings-note">Connexion CalDAV (lecture seule) au Nextcloud de l'Asbl (<code>nextcloud-aweb.duckdns.org</code>) : colle l'<strong>URL CalDAV d'un calendrier</strong> + <strong>identifiants</strong> (mot de passe d'application Nextcloud), puis « Découvrir » et coche les calendriers actifs. Stockés masqués côté serveur, jamais renvoyés en clair ; le <code>.env</code> (<code>NEXTCLOUD_USER</code>/<code>NEXTCLOUD_PASS</code>) est prioritaire si rempli. Revue des événements : Locations → « 📅 Calendrier Nextcloud ».</p>
             <div class="settings-foot" style="flex-wrap:wrap;">
                 <div class="form-group" style="flex:1;min-width:240px;">
                     <input type="text" id="calHomeUrl" placeholder="https://…/remote.php/dav/calendars/&lt;user&gt;/&lt;calendrier&gt;/" autocomplete="off" aria-label="URL CalDAV d'un calendrier Nextcloud">
@@ -176,7 +170,7 @@
 
         <h2 class="settings-group-title">🔒 Sécurité &amp; données</h2>
         <div class="settings-group settings-group-danger">
-                <section class="settings-card" aria-labelledby="authTitle">
+                <section class="settings-card" id="card-mdp" aria-labelledby="authTitle">
             <div class="settings-head">
                 <span class="settings-ico blue" aria-hidden="true">🔐</span>
                 <div>
@@ -196,7 +190,7 @@
             </div>
             <p class="form-hint" id="authStatus" style="margin-top:0.7rem;margin-bottom:0;"></p>
         </section>
-                <section class="settings-card" aria-labelledby="rgpdTitle">
+                <section class="settings-card" id="card-rgpd" aria-labelledby="rgpdTitle">
             <div class="settings-head">
                 <span class="settings-ico red" aria-hidden="true">🔒</span>
                 <div>
@@ -224,7 +218,7 @@
         <p>© 2024 Atelier du Web — Espace Public Numérique de Saint-Gilles — <a href="https://atelierduweb.be">atelierduweb.be</a></p>
     </footer>
 
-    <script src="layout.js?v=12"></script>
+    <script src="layout.js?v=13"></script>
     <script src="escape.js?v=1"></script>
     <script src="auth.js?v=4"></script>
     <script src="adw-client.js?v=5"></script>

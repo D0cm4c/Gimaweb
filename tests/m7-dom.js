@@ -146,7 +146,9 @@ for (const p of PAGES) {
     const lien = footer && footer.querySelector('a.side-external');
     const ordre = footer && [...footer.children].indexOf(v) < [...footer.children].indexOf(lien);
     verifie('sidebar : bloc version présent avant le lien atelierduweb.be', Boolean(v && lien && ordre), v && v.textContent);
-    verifie('sidebar : « Gimaweb v1.6.1 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.1', v && v.textContent);
+    verifie('sidebar : « Gimaweb v1.6.2 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.2', v && v.textContent);
+    const sn2 = w2.document.getElementById('sideSubnav');
+    verifie('sidebar : sous-menu d’ancres MASQUÉ hors de Paramètres (membres.html)', Boolean(sn2 && sn2.hidden && sn2.children.length === 0));
 }
 
 // ---- 1ter) membre.html?id=… avec un VRAI membre : la fiche se rend sans erreur
@@ -870,10 +872,14 @@ if (pass2) {
         wp3.document.getElementById('calHomeUrl') && wp3.document.getElementById('calSaveBtn') &&
         wp3.document.getElementById('calClearBtn') && wp3.document.getElementById('calDiscoverBtn') &&
         wp3.document.getElementById('calList') && wp3.document.getElementById('calStatus')));
-    const miseEnRoute = wp3.document.getElementById('calMiseEnRoute');
     const noteCarte = wp3.document.querySelector('.settings-card[aria-labelledby="calTitle"] .settings-note');
-    verifie('carte : mise en route affichée (4 étapes : identifiants, lien CalDAV, découverte, Locations→sync)', Boolean(miseEnRoute) && miseEnRoute.querySelectorAll('li').length === 4 && miseEnRoute.textContent.includes('mot de passe') && miseEnRoute.textContent.includes('Synchroniser'), miseEnRoute && miseEnRoute.textContent.slice(0, 80));
+    verifie('carte calendrier simplifiée (plus de liste d’étapes ; champs URL/user/pass + boutons présents)', !wp3.document.getElementById('calMiseEnRoute') && Boolean(wp3.document.getElementById('calHomeUrl') && wp3.document.getElementById('calUser') && wp3.document.getElementById('calPass') && wp3.document.getElementById('calSaveBtn') && wp3.document.getElementById('calDiscoverBtn')));
     verifie('carte : la note rappelle le .env prioritaire (NEXTCLOUD_USER/NEXTCLOUD_PASS)', Boolean(noteCarte) && noteCarte.textContent.includes('NEXTCLOUD_USER') && noteCarte.textContent.includes('.env'), noteCarte && noteCarte.textContent.slice(0, 80));
+    // v1.6.x : sous-menu d'ancres dans la sidebar quand on est dans Paramètres
+    const subnav = wp3.document.getElementById('sideSubnav');
+    const liens = subnav ? [...subnav.querySelectorAll('a[href^="#"]')] : [];
+    verifie('sidebar : sous-menu visible sous « Paramètres » avec une ancre par carte (9)', Boolean(subnav && !subnav.hidden && liens.length === 9), liens.map((a) => a.getAttribute('href')).join(','));
+    verifie('chaque ancre cible une carte existante (dont #card-calendrier « Calendrier Nextcloud »)', liens.length > 0 && liens.every((a) => wp3.document.getElementById(a.getAttribute('href').slice(1))) && liens.some((a) => a.getAttribute('href') === '#card-calendrier' && a.textContent.includes('Calendrier')), liens.map((a) => a.textContent).join(' | '));
     verifie('parametres.html : aucune erreur JS', erreursP2.length === 0, erreursP2.join(' | '));
     wp3.document.getElementById('calHomeUrl').value = 'http://127.0.0.1:32993/remote.php/dav/calendars/adw/locations/';
     wp3.document.getElementById('calUser').value = 'adw';
