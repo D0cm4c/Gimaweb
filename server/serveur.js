@@ -55,8 +55,11 @@ const ldAnimCol = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('locat
 if (ldAnimCol.n === 0) db.exec('ALTER TABLE location_dates ADD COLUMN animateur TEXT;');
 
 // Migration v1.6.0 : locations.gagne calendar_uid (lien vers l'événement Nextcloud source, NULL = saisie manuelle)
+// HOTFIX : l'index unique est créé ICI, APRÈS la colonne — jamais dans schema.sql, sinon une base
+// existante (table sans la colonne) plante au boot avec « no such column: calendar_uid ».
 const locUidCol = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('locations') WHERE name = 'calendar_uid'").get();
 if (locUidCol.n === 0) db.exec('ALTER TABLE locations ADD COLUMN calendar_uid TEXT;');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_locations_calendar_uid ON locations(calendar_uid);');
 
 // Migration M5c : visits.member_id devient nullable (visites anonymes) sur les bases existantes
 const memberIdNullable = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('visits') WHERE name = 'member_id' AND [notnull] = 0").get();
