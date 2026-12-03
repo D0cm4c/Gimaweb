@@ -546,3 +546,10 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - **Symptôme** : v1.6.0 ne démarrait plus sur une base de prod (table `locations` sans `calendar_uid`) : `SqliteError: no such column: calendar_uid` au `db.exec(schema.sql)`.
 - **Cause racine** : un `CREATE INDEX … ON locations(calendar_uid)` placé dans `schema.sql` s'exécute même quand le `CREATE TABLE IF NOT EXISTS` est un no-op — et la migration `ALTER TABLE` n'avait pas encore tourné. Les tests (bases neuves) ne voyaient pas le bug.
 - **Règle** : JAMAIS d'index sur une colonne ajoutée par migration dans `schema.sql` — créer l'index dans `serveur.js` APRÈS le `ALTER TABLE` (guard pragma). Test de régression ajouté dans m0 (base ancienne → boot OK). v1.6.1.
+
+## \ud83d\udd12 v1.6.2 \u2014 s\u00e9curit\u00e9 calendrier (F2-F4 de l'audit incident v1.6.0)
+
+- **\u00c0 LIRE PAR LES AUTRES SESSIONS** : touche `server/secrets.js` (NOUVEAU), `server/api-calendrier.js`, `server/api-formations.js`, `server/nextcloud-cal.js`, `tests/m11-calendrier.js`, `tests/m7-dom.js` (version), `package.json`, `CHANGELOG.md`, ce fichier. Branche `vibe/secu-calendrier-1f14c4`.
+- **R\u00e8gles** : (1) toute route `/api/calendrier/*` exige `sessionValide` \u2014 y compris les GET ; (2) aucun secret en clair dans `settings` : passer par `chiffrerSecret`/`dechiffrerSecret` (`server/secrets.js`, AES-256-GCM, cl\u00e9 d\u00e9riv\u00e9e de `ADMIN_HASH_SHA256`) avec migration transparente des anciennes valeurs en clair ; (3) tout fetch sortant vers un service externe part avec `signal: AbortSignal.timeout(...)`.
+- Changer le mot de passe admin = les secrets chiffr\u00e9s deviennent illisibles (s\u00fbr par d\u00e9faut) : ils sont alors trait\u00e9s comme absents, \u00e0 ressaisir dans Param\u00e8tres.
+- Reste ouvert (hors p\u00e9rim\u00e8tre de ce hotfix) : timeout sur les fetch de `mec.js` et `sauvegarde.js`. Version **1.6.2**.
