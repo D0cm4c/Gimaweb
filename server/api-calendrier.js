@@ -12,6 +12,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import { chargerEvenementsCalendrier, creneauxProposes, decouvrirCalendriers, localDepuisIso, normaliserHomeCalendriers } from './nextcloud-cal.js';
+import { chiffrerSecret, dechiffrerSecret } from './secrets.js';
 
 const nouvelId = (p) => `${p}-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
 const RE_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -51,10 +52,18 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
     };
     // Identifiants CalDAV : .env (NEXTCLOUD_USER/NEXTCLOUD_PASS) prioritaire, sinon la carte
     // Paramètres (table settings — même stockage masqué que la clé MEC, jamais renvoyée en clair).
-    const identifiants = () => ({
-        user: (process.env.NEXTCLOUD_USER || '').trim() || getSetting(CLE_USER),
-        pass: (process.env.NEXTCLOUD_PASS || '') !== '' ? process.env.NEXTCLOUD_PASS : getSetting(CLE_PASS)
-    });
+    const identifiants = () => {
+        const envUser = (process.env.NEXTCLOUD_USER || '').trim();
+        const envPass = process.env.NEXTCLOUD_PASS || '';
+        let sPass = getSetting(CLE_PASS);
+        // v1.6.2 : le pass est stocké CHIFFRÉ (secrets.js) — migration transparente d'une valeur
+        // écrite en clair avant v1.6.2 : on la rechiffre à la première lecture
+        if (sPass && !sPass.startsWith('v1:')) { sPass = chiffrerSecret(sPass); setSetting(CLE_PASS, sPass); }
+        return {
+            user: envUser || getSetting(CLE_USER),
+            pass: envPass !== '' ? envPass : dechiffrerSecret(sPass)
+        };
+    };
     const identifiantsOk = () => Boolean(identifiants().user && identifiants().pass);
     const etatCreds = () => {
         const envUser = (process.env.NEXTCLOUD_USER || '').trim();
@@ -147,7 +156,7 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
             const p = String(req.body.pass ?? '');
             if (p === '') delSetting(CLE_PASS);
             else if (p.length > 200) return res.status(400).json({ erreur: 'pass : 200 caractères max.' });
-            else setSetting(CLE_PASS, p);
+            else setSetting(CLE_PASS, chiffrerSecret(p));
         }
         notifier('info', `📅 Calendrier Nextcloud ${homeActive() ? 'configuré (' + masquer(homeActive()) + ')' : 'déconfiguré'} — identifiants ${etatCreds().source === 'env' ? 'via .env' : etatCreds().passPresente ? 'enregistrés (carte Paramètres)' : 'MANQUANTS'}.`, 'info');
         res.json({ homePresente: Boolean(homeActive()), homeMasquee: masquer(homeActive()), actifs: actifsSelectionnes(), creds: etatCreds() });
@@ -261,6 +270,8 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
 
     // ---- File de revue + historique (filtre optionnel par calendrier) ----
     api.get('/calendrier/evenements', (req, res) => {
+        // v1.6.2 (audit incident v1.6.0, F2) : le miroir calendrier exige une session admin, comme toutes les autres routes du module
+        if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
         const filtre = String(req.query.filtre || 'non-traites');
         let sql = 'SELECT ce.*, l.titre AS location_titre FROM calendar_events ce LEFT JOIN locations l ON l.id = ce.location_id WHERE 1=1';
         const params = [];
@@ -275,6 +286,8 @@ export const creerApiCalendrier = (db, { sessionValide = () => false, notifier =
     });
 
     api.get('/calendrier/evenements/:uid', (req, res) => {
+        // v1.6.2 (audit incident v1.6.0, F2) : idem — 401 sans session
+        if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
         const r = db.prepare('SELECT ce.*, l.titre AS location_titre FROM calendar_events ce LEFT JOIN locations l ON l.id = ce.location_id WHERE ce.uid = ?').get(String(req.params.uid));
         if (!r) return res.status(404).json({ erreur: 'Événement introuvable.' });
         let raw = null;

@@ -9,6 +9,8 @@ import { spawn } from 'child_process';
 import http from 'http';
 import crypto from 'crypto';
 import fs from 'fs';
+import Database from 'better-sqlite3';
+import { decouvrirCalendriers, chargerEvenementsCalendrier } from '../server/nextcloud-cal.js';
 
 const hash = crypto.createHash('sha256').update('chantier', 'utf8').digest('hex');
 fs.rmSync('data-tests', { recursive: true, force: true });
@@ -139,6 +141,10 @@ try {
     const co = await fetchApi('/api/auth/connexion', json('POST', { password: 'chantier' }));
     const cookie = co.cookies.split(';')[0];
 
+    // v1.6.2 (F2) : les lectures du miroir calendrier exigent une session admin
+    verifie('GET evenements sans session -> 401 (v1.6.2)', (await fetchApi('/api/calendrier/evenements')).status === 401);
+    verifie('GET evenements/:uid sans session -> 401 (v1.6.2)', (await fetchApi('/api/calendrier/evenements/x')).status === 401);
+
     // ---- Gardes admin ----
     verifie('GET config sans session → 401', (await fetchApi('/api/calendrier/config')).status === 401);
     verifie('PUT config sans session → 401', (await fetchApi('/api/calendrier/config', json('PUT', { home_url: HOME }))).status === 401);
@@ -161,6 +167,14 @@ try {
     verifie('pass effacé → sync 503 (identifiants manquants)', sansPass.status === 503 && /identifiants/i.test(sansPass.body.erreur || ''), sansPass.body);
     await fetchApi('/api/calendrier/config', avecCookie(cookie, json('PUT', { pass: MOT_DE_PASSE_APP })));
 
+    // v1.6.2 (F3) : le pass Nextcloud est stocké CHIFFRÉ en base — jamais en clair (base + sauvegardes WebDAV)
+    {
+        const dbT = new Database('data-tests/gimaweb-m11-calendrier.db');
+        const stocke = dbT.prepare("SELECT value FROM settings WHERE key = 'nextcloud_pass'").get();
+        dbT.close();
+        verifie('pass stocké chiffré en base (préfixe v1:, jamais en clair) (v1.6.2)', Boolean(stocke) && String(stocke.value).startsWith('v1:') && !String(stocke.value).includes(MOT_DE_PASSE_APP), stocke && String(stocke.value).slice(0, 16));
+    }
+
     // ---- Découverte PROPFIND ----
     const dec = await fetchApi('/api/calendrier/decouvrir', avecCookie(cookie, json('POST')));
     verifie('découverte → 2 calendriers (Locations, Salles), tous actifs par défaut', dec.status === 200 && dec.body.calendriers.length === 2 && dec.body.calendriers.every((c) => c.actif === true) && dec.body.calendriers.map((c) => c.nom).join(',') === 'Locations,Salles', dec.body);
@@ -176,18 +190,27 @@ try {
     verifie('REPORT envoyé UNIQUEMENT sur le calendrier actif', reportUrls.length === 1 && reportUrls[0].includes('/locations/'), reportUrls);
     verifie('REPORT = calendar-query avec Basic auth', derniereMethode === 'REPORT' && derniereAuth === AUTH_ATTENDUE && dernierBody.includes('calendar-query'));
 
+    // v1.6.2 (F4) : les appels CalDAV partent avec un timeout (AbortSignal) — vérifié directement sur le module
+    {
+        const appels = [];
+        const fauxFetch = async (url, opts) => { appels.push({ url, opts }); return { ok: true, text: async () => propfindHome() }; };
+        await decouvrirCalendriers({ homeUrl: HOME, user: 'adw', pass: 'x', fetchImpl: fauxFetch });
+        await chargerEvenementsCalendrier({ url: HOME + 'locations/', calendar: 'Locations', user: 'adw', pass: 'x', fetchImpl: fauxFetch });
+        verifie('fetch CalDAV (PROPFIND + REPORT) avec AbortSignal actif (v1.6.2)', appels.length === 2 && appels.every((a) => a.opts.signal instanceof AbortSignal && !a.opts.signal.aborted), appels.map((a) => String(a.opts.signal)));
+    }
+
     // ---- File de revue + filtre par calendrier ----
-    const file1 = await fetchApi('/api/calendrier/evenements?filtre=non-traites');
+    const file1 = await fetchApi('/api/calendrier/evenements?filtre=non-traites', avecCookie(cookie));
     verifie('3 événements non traités (calendrier « Locations »), triés par date', file1.body.length === 3 && file1.body.every((e) => e.calendar === 'Locations') && file1.body.map((e) => e.uid).join(',') === 'loc-001@nextcloud,evt-002@nextcloud,evt-003@nextcloud', file1.body.map((e) => e.uid));
-    verifie('filtre ?calendrier=Salles → 0 (non actif)', (await fetchApi('/api/calendrier/evenements?filtre=non-traites&calendrier=Salles')).body.length === 0);
+    verifie('filtre ?calendrier=Salles → 0 (non actif)', (await fetchApi('/api/calendrier/evenements?filtre=non-traites&calendrier=Salles', avecCookie(cookie))).body.length === 0);
     const loc001 = file1.body[0];
     verifie('loc-001 : créneau proposé AM (9h30-12h30 → AM)', JSON.stringify(loc001.creneaux_proposes) === JSON.stringify([{ date: '2027-03-10', slot: 'AM' }]), loc001.creneaux_proposes);
     verifie('evt-002 allday 15→17 (exclusif) : 15 AM+PM, 16 AM+PM', JSON.stringify(file1.body[1].creneaux_proposes) === JSON.stringify([{ date: '2027-03-15', slot: 'AM' }, { date: '2027-03-15', slot: 'PM' }, { date: '2027-03-16', slot: 'AM' }, { date: '2027-03-16', slot: 'PM' }]), file1.body[1].creneaux_proposes);
     verifie('evt-003 13h30-16h30 : créneau PM', JSON.stringify(file1.body[2].creneaux_proposes) === JSON.stringify([{ date: '2027-03-20', slot: 'PM' }]), file1.body[2].creneaux_proposes);
 
-    const detail = await fetchApi('/api/calendrier/evenements/loc-001@nextcloud');
+    const detail = await fetchApi('/api/calendrier/evenements/loc-001@nextcloud', avecCookie(cookie));
     verifie('détail : organizer CN, location, raw VEVENT, description décodée', detail.body.organizer === 'Jean Dupont' && detail.body.location === 'Grande salle' && String(detail.body.raw.vevent).includes('UID:loc-001@nextcloud') && detail.body.description.includes('virgule,'), detail.body.organizer + '|' + detail.body.description + '|' + detail.body.location);
-    verifie('uid inconnu → 404', (await fetchApi('/api/calendrier/evenements/inconnu@x')).status === 404);
+    verifie('uid inconnu → 404', (await fetchApi('/api/calendrier/evenements/inconnu@x', avecCookie(cookie))).status === 404);
 
     // ---- Conflits avant création : rien en base ----
     const c0 = await fetchApi('/api/calendrier/conflits', avecCookie(cookie, json('POST', { room_id: 'room-grande', dates: [{ date: '2027-03-10', slot: 'AM' }] })));
@@ -207,7 +230,7 @@ try {
     // ---- Ignorer + validations ----
     const t2 = await fetchApi('/api/calendrier/evenements/evt-003@nextcloud/traiter', avecCookie(cookie, json('PUT', { action: 'ignorer' })));
     verifie('traiter ignorer → 200', t2.status === 200 && t2.body.action === 'ignored', t2.body);
-    verifie('filtre non-traites → reste evt-002 ; traites → 2', (await fetchApi('/api/calendrier/evenements?filtre=non-traites')).body.length === 1 && (await fetchApi('/api/calendrier/evenements?filtre=traites')).body.length === 2);
+    verifie('filtre non-traites → reste evt-002 ; traites → 2', (await fetchApi('/api/calendrier/evenements?filtre=non-traites', avecCookie(cookie))).body.length === 1 && (await fetchApi('/api/calendrier/evenements?filtre=traites', avecCookie(cookie))).body.length === 2);
     verifie('traiter uid inconnu → 404', (await fetchApi('/api/calendrier/evenements/inconnu@x/traiter', avecCookie(cookie, json('PUT', { action: 'ignorer' })))).status === 404);
     verifie('traiter location sans salle → 400', (await fetchApi('/api/calendrier/evenements/evt-002@nextcloud/traiter', avecCookie(cookie, json('PUT', { action: 'location' })))).status === 400);
     verifie('traiter action invalide → 400', (await fetchApi('/api/calendrier/evenements/evt-002@nextcloud/traiter', avecCookie(cookie, json('PUT', { action: 'bidule' })))).status === 400);
@@ -222,9 +245,9 @@ try {
     const s2 = await fetchApi('/api/calendrier/sync', avecCookie(cookie, json('POST')));
     verifie('sync phase 2 → { total:3, ajoutes:1, misAJour:1, inchanges:1, retires:1, annules:1 }', s2.status === 200 && s2.body.total === 3 && s2.body.ajoutes === 1 && s2.body.misAJour === 1 && s2.body.inchanges === 1 && s2.body.retires === 1 && s2.body.annules === 1, s2.body);
     verifie('miroir : la location liée à loc-001 annulé est supprimée', (await fetchApi('/api/locations')).body.length === 0);
-    const loc001b = (await fetchApi('/api/calendrier/evenements/loc-001@nextcloud')).body;
+    const loc001b = (await fetchApi('/api/calendrier/evenements/loc-001@nextcloud', avecCookie(cookie))).body;
     verifie('loc-001 : status CANCELLED, traité « ignored », location_id NULL', loc001b.status === 'CANCELLED' && loc001b.processed === 1 && loc001b.action === 'ignored' && loc001b.location_id === null, loc001b);
-    const file2 = (await fetchApi('/api/calendrier/evenements?filtre=non-traites')).body;
+    const file2 = (await fetchApi('/api/calendrier/evenements?filtre=non-traites', avecCookie(cookie))).body;
     verifie('file de revue après sync 2 : seul evt-004 (RRULE) reste', file2.length === 1 && file2[0].uid === 'evt-004@nextcloud', file2.map((e) => e.uid));
     verifie('evt-004 : RRULE WEEKLY;COUNT=3 → 3 créneaux AM (01/04, 08/04, 15/04)', JSON.stringify(file2[0].creneaux_proposes) === JSON.stringify([{ date: '2027-04-01', slot: 'AM' }, { date: '2027-04-08', slot: 'AM' }, { date: '2027-04-15', slot: 'AM' }]), file2[0].creneaux_proposes);
     const notifs2 = (await fetchApi('/api/notifications')).body;
@@ -234,7 +257,7 @@ try {
     await fetchApi('/api/calendrier/config', avecCookie(cookie, json('PUT', { actifs: null })));
     const s3 = await fetchApi('/api/calendrier/sync', avecCookie(cookie, json('POST')));
     verifie('sync tous actifs → decouverts:2, Salles ajouté (ajoutes:1), Locations inchangés (3)', s3.status === 200 && s3.body.decouverts === 2 && s3.body.calendriers.length === 2 && s3.body.ajoutes === 1 && s3.body.inchanges === 3 && s3.body.total === 4, s3.body);
-    const fileSalles = (await fetchApi('/api/calendrier/evenements?filtre=non-traites&calendrier=Salles')).body;
+    const fileSalles = (await fetchApi('/api/calendrier/evenements?filtre=non-traites&calendrier=Salles', avecCookie(cookie))).body;
     verifie('filtre calendrier=Salles → evt-101 (2027-03-25 AM)', fileSalles.length === 1 && fileSalles[0].uid === 'evt-101@nextcloud' && JSON.stringify(fileSalles[0].creneaux_proposes) === JSON.stringify([{ date: '2027-03-25', slot: 'AM' }]), fileSalles);
 
     // ---- Aucun actif → 400 ; home mort → 502 ----

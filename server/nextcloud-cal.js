@@ -194,7 +194,8 @@ export async function decouvrirCalendriers({ homeUrl, user = '', pass = '', fetc
         'Content-Type': 'application/xml; charset=utf-8',
         Accept: 'application/xml, text/xml'
     };
-    const res = await fetchImpl(homeUrl, { method: 'PROPFIND', headers: entetes, body: CORPS_PROPFIND });
+    // v1.6.2 (F4) : timeout 15 s — un Nextcloud qui pend ne bloque plus la requête indéfiniment
+    const res = await fetchImpl(homeUrl, { method: 'PROPFIND', headers: entetes, body: CORPS_PROPFIND, signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error(`caldav_http_${res.status}`);
     return extraireCalendriersMultistatus(await res.text(), homeUrl);
 }
@@ -227,7 +228,8 @@ export async function chargerEvenementsCalendrier({ url, calendar = '', user = '
         'Content-Type': 'application/xml; charset=utf-8',
         Accept: 'application/xml, text/xml'
     };
-    const res = await fetchImpl(url, { method: 'REPORT', headers: entetes, body: CORPS_REPORT });
+    // v1.6.2 (F4) : timeout 15 s, idem
+    const res = await fetchImpl(url, { method: 'REPORT', headers: entetes, body: CORPS_REPORT, signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error(`caldav_http_${res.status}`);
     const xml = await res.text();
     const events = [];
