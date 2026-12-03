@@ -197,6 +197,13 @@ try {
     verifie('member_no « ADW-1002 » → match certain method member_no (chiffres extraits)', Boolean(bk9 && bk9.match && bk9.match.certain === true && bk9.match.method === 'member_no'), bk9 && bk9.match);
     const auto2 = await fetchApi('/api/bookings/traitement-automatique', json('POST'));
     verifie('auto-traitement : bk-99 rattaché automatiquement', auto2.status === 200 && auto2.body.traites === 1, auto2.body);
+    // v1.6.8 : member_no en texte libre (ex. adresse) = JAMAIS un match member_no (garde regex format)
+    await fetchApi('/api/bookings/upsert', avecSecret(json('POST', [
+        { id: 'bk-98', event_id: '301', member_no: "Rue de l'ourthe, 8", first_name: 'Faux', last_name: 'Match', email: 'faux.match@test.be', booked_at: '2026-11-23 11:00:00', status: 'confirmed' }
+    ])));
+    const fileApres98 = await fetchApi('/api/bookings/non-traites');
+    const bk8 = (fileApres98.body || []).find((b) => b.id === 'bk-98');
+    verifie('member_no « Rue de l\'ourthe, 8 » → PAS de match member_no (texte libre rejeté)', Boolean(bk8 && bk8.match && bk8.match.method !== 'member_no' && bk8.match.certain === false), bk8 && bk8.match);
 
     // issue #75 : pull de réconciliation (session admin + X-ADW-Secret côté serveur)
     verifie('sync-pull sans session → 401', (await fetchApi('/api/bookings/sync-pull', json('POST'))).status === 401);

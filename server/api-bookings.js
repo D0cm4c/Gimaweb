@@ -46,11 +46,12 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
     // ---- Matching hiérarchique (maquette matchBookingToMember) ----
     const matcherMembre = (booking) => {
         if (booking.member_no != null && booking.member_no !== '') {
-            // issue #75 : le champ reg 26 du plugin arrive parfois formaté (« ADW-1234 », espaces…)
-            // → on extrait les chiffres avant Number() (sinon NaN = aucune correspondance, voire 500)
-            const chiffres = String(booking.member_no).replace(/\D+/g, '');
-            if (chiffres) {
-                const parNo = db.prepare('SELECT * FROM members WHERE member_no = ? LIMIT 2').all(Number(chiffres));
+            // issue #75 : « ADW-1234 » → 1234. v1.6.8 : on n'accepte QUE le format n° de membre
+            // (≥ 3 chiffres, préfixe « ADW » optionnel) — JAMAIS de texte libre : une adresse
+            // type « Rue de l'ourthe, 8 » aurait extrait « 8 » → faux match CERTAIN sur le membre #8.
+            const mNo = String(booking.member_no).match(/^\s*(?:adw[\s-]*)?(\d{3,})\s*$/i);
+            if (mNo) {
+                const parNo = db.prepare('SELECT * FROM members WHERE member_no = ? LIMIT 2').all(Number(mNo[1]));
                 if (parNo.length === 1) return { member: parNo[0], method: 'member_no', certain: true };
             }
         }

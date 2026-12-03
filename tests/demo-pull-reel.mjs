@@ -187,6 +187,16 @@ try {
   }
   verifie(`seed : ${evIds.length} vraies formations + ${seeded.filter((s) => s.member.id).length}/8 vrais membres créés`, seeded.filter((s) => s.member.id).length >= 6, seeded.map((s) => s.member.id ? 'ok' : s.member.erreur));
   show('ex. membre seedé', seeded[0]);
+  // simule le formulaire LIVE : champ « Numéro de membre (Optionnel) » rempli pour 3 réservations
+  // → le plugin envoie member_no au format « ADW-1000 » (champ reg détecté par son libellé « membre »)
+  let injectes = 0;
+  for (const s of seeded) {
+    if (injectes >= 3) break;
+    if (!s.member.member_no) continue;
+    const it = realItems.find((x) => x.id === s.booking);
+    if (it) { it.member_no = `ADW-${s.member.member_no}`; injectes++; }
+  }
+  console.log(`  🔢 member_no « ADW-xxxx » injecté sur ${injectes} vraies réservations (comme le site live)`);
 
   titre('2. Gardes : pull sans secret → 503 ; côté site sans header → 401');
   const pull0 = await api('/api/bookings/sync-pull', json('POST', {}, cookie));
@@ -217,7 +227,11 @@ try {
   verifie(`file = ${queue.body.length} non traités (201 - ${nbTrash} annulés)`, queue.body.length === 201 - nbTrash, queue.body.length);
   for (const b of queue.body.slice(0, 5)) show(`${b.id} « ${b.first_name} ${b.last_name} » <${b.email}> [${b.status}]`, { match: b.match.method, certain: b.match.certain, membre: b.match.member ? `#${b.match.member.member_no} ${b.match.member.first_name} ${b.match.member.last_name}` : (b.match.candidates ? `${b.match.candidates.length} candidat(s)` : null) });
   const nbCertains = queue.body.filter((b) => b.match.certain).length;
+  const nbMembreNo = queue.body.filter((b) => b.match.certain && b.match.method === 'member_no').length;
   show('matchs certains (email unique)', nbCertains);
+  verifie(`match certain par member_no « ADW-xxxx » : ${nbMembreNo} (champ « Numéro de membre » rempli)`, nbMembreNo >= 3, nbMembreNo);
+  const exNo = queue.body.find((b) => b.match.method === 'member_no');
+  if (exNo) show('ex. member_no', { booking: exNo.id, membre: `#${exNo.match.member.member_no} ${exNo.match.member.first_name} ${exNo.match.member.last_name}` });
 
   titre('6. Auto-traitement : les matchs certains s\'inscrivent aux vraies formations');
   const auto = await api('/api/bookings/traitement-automatique', json('POST'));

@@ -108,3 +108,5 @@ Le serveur fetch lui-même le calendrier Nextcloud (`REPORT calendar-query`, Bas
 ## Le schéma
 
 Consolidé dans [`server/schema.sql`](../server/schema.sql) — 16 tables de la maquette + tables serveur (`settings`, `audit_log`, `calendar_events` v1.6.0…), migrations historiques incluses. Une base de la maquette (export `.db`) doit s'ouvrir **telle quelle** sur le serveur.
+
+**member_no (v1.6.8)** : champ reg du formulaire MEC dont le libellé contient « membre » (ex. « Numéro de membre (Optionnel) »). Format accepté des deux côtés : `^(?:ADW[\s-]*)?\d{3,}$` (ex. `1234`, `ADW-1234`). Toute autre valeur (adresse, texte libre) est ignorée — jamais de faux match certain. Matching : n° de membre (certain) > e-mail exact (certain) > nom+prénom (candidats, jamais auto).
