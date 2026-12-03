@@ -29,3 +29,4 @@
 
 - `node --check` sur les JS ajoutés/modifiés.
 - La CI (à créer en M0) rejouera : syntaxe, démarrage serveur, `/api/sante`, ouverture du schéma sur base vierge.
+- **Pré-merge virtuel (npm) — OBLIGATOIRE avant tout merge d'une version** (leçon v1.6.0 → hotfix v1.6.1 : un boot cassé sur base existante n'est vu par aucun test à base neuve) : `npm pack` la branche → installer le tarball dans `/tmp/premerge-<version>/` → booter le serveur packagé contre une **copie de la base de prod** (schéma ancien, `DB_PATH=…`) → vérifier boot + migrations + `GET /api/sante` (bonne version) + smoke des routes touchées, puis `npm test` / `npm run lint` sur la branche. **Jamais de merge si le boot plante sur une base existante.**
