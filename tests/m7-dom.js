@@ -146,7 +146,7 @@ for (const p of PAGES) {
     const lien = footer && footer.querySelector('a.side-external');
     const ordre = footer && [...footer.children].indexOf(v) < [...footer.children].indexOf(lien);
     verifie('sidebar : bloc version présent avant le lien atelierduweb.be', Boolean(v && lien && ordre), v && v.textContent);
-    verifie('sidebar : « Gimaweb v1.6.5 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.5', v && v.textContent);
+    verifie('sidebar : « Gimaweb v1.6.6 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.6', v && v.textContent);
     const sn2 = w2.document.getElementById('sideSubnav');
     verifie('sidebar : sous-menu d’ancres MASQUÉ hors de Paramètres (membres.html)', Boolean(sn2 && sn2.hidden && sn2.children.length === 0));
 }
