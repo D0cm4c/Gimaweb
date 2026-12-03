@@ -129,7 +129,7 @@
                     <p>Retour des inscriptions depuis atelierduweb.be</p>
                 </div>
             </div>
-            <p class="settings-note">Secret défini dans WordPress (Réglages → ADW MEC API → « Activer l'endpoint inscriptions »). Il authentifiera le futur serveur Node quand il récupérera les réservations faites sur le site (voir <code>docs/BACKEND.md</code> §7-8). Stocké uniquement dans ce navigateur — l'app actuelle ne l'utilise pas.</p>
+            <p class="settings-note">Secret défini dans WordPress (Réglages → ADW MEC API → « Activer l'endpoint inscriptions »). Il authentifiera le futur serveur Node quand il récupérera les réservations faites sur le site (voir <code>docs/BACKEND.md</code> §7-8). Stocké <strong>chiffré côté serveur</strong> (jamais renvoyé en clair, affiché masqué) ; le <code>.env</code> (<code>BOOKINGS_SECRET</code> / <code>ADW_PULL_SECRET</code>) reste prioritaire s'il est rempli. Pas de LAN (le site est hébergé ailleurs) : la synchro de prod passe par le <strong>pull</strong> — <code>POST /api/bookings/sync-pull</code> envoie ce secret en <code>X-ADW-Secret</code> vers <code>/wp-json/adw-mec/v1/inscriptions</code>. Le push entrant (<code>POST /api/bookings/upsert</code>, Bearer) ne sert que si plugin et serveur sont sur le même réseau.</p>
             <div class="settings-foot">
                 <div class="form-group" style="flex:1;min-width:200px;">
                     <input type="password" id="adwPluginSecret" placeholder="Colle le secret ici…" autocomplete="off" aria-label="Secret du plugin ADW MEC API">

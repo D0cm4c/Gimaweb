@@ -11,7 +11,7 @@ fs.rmSync('data-tests', { recursive: true, force: true });
 const mockWp = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
     if (req.url.startsWith('/wp-json/adw-mec/v1/inscriptions')) {
-        if ((req.headers['x-adw-secret'] || '') !== 'pull-secret') { res.statusCode = 401; return res.end('{}'); }
+        if ((req.headers['x-adw-secret'] || '') !== 's3cr3t-adw') { res.statusCode = 401; return res.end('{}'); }
         return res.end(JSON.stringify([
             { id: 'bk-p1', event_id: '301', member_no: null, first_name: 'Pull', last_name: 'Test', email: 'pull@test.be', booked_at: '2026-11-24 10:00:00', status: 'CONFIRMED' }
         ]));
@@ -21,8 +21,9 @@ const mockWp = http.createServer((req, res) => {
 await new Promise((r) => mockWp.listen(32997, '127.0.0.1', r));
 
 const srv = spawn('node', ['server/serveur.js'], {
-    env: { ...process.env, DB_PATH: 'data-tests/gimaweb-m3-bookings.db', PORT: '32128', ADMIN_HASH_SHA256: hash, BOOKINGS_SECRET: 's3cr3t-adw',
-        WP_BASE: 'http://127.0.0.1:32997/wp-json/wp/v2', ADW_PULL_SECRET: 'pull-secret' },
+    // v1.6.6 : PAS de secret en env — il est posé via l'API Paramètres (settings chiffrée)
+    env: { ...process.env, DB_PATH: 'data-tests/gimaweb-m3-bookings.db', PORT: '32128', ADMIN_HASH_SHA256: hash,
+        WP_BASE: 'http://127.0.0.1:32997/wp-json/wp/v2' },
     stdio: ['ignore', 'pipe', 'pipe']
 });
 let erreurs = '';
@@ -56,6 +57,22 @@ try {
     dbD.prepare("INSERT INTO formations (id, event_id, title, start_date) VALUES ('f-wp', '301', 'WordPress débutant', '2027-03-10')").run();
     dbD.close();
     verifie('setup : 3 membres (#1000-1002) + formation', jean.body.member_no === 1000 && paul.body.member_no === 1001 && maurice.body.member_no === 1002, jean.body);
+
+    // v1.6.6 : secret du plugin posé via Paramètres (API), chiffré en base, masqué en GET
+    const co0 = await fetch('http://127.0.0.1:32128/api/auth/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'chantier' }) });
+    const cookie0 = (co0.headers.get('set-cookie') || '').split(';')[0];
+    const avecCookie0 = (opts) => ({ ...opts, headers: { ...(opts.headers || {}), Cookie: cookie0 } });
+    const sansSecretCfg = await fetchApi('/api/bookings/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer s3cr3t-adw' }, body: JSON.stringify([{ id: 'bk-x' }]) });
+    verifie('upsert sans secret configuré → 503 (message carte Paramètres)', sansSecretCfg.status === 503 && /Secret du plugin/.test(sansSecretCfg.body.erreur || ''), sansSecretCfg.body);
+    const putSecret = await fetchApi('/api/parametres/secret-plugin', avecCookie0(json('PUT', { secret: 's3cr3t-adw' })));
+    verifie('PUT secret-plugin (admin) → enregistré, masqué', putSecret.status === 200 && putSecret.body.presente === true && putSecret.body.masquee.includes('…') && !JSON.stringify(putSecret.body).includes('s3cr3t-adw'), putSecret.body);
+    const getSecret = await fetchApi('/api/parametres/secret-plugin', avecCookie0({ method: 'GET' }));
+    verifie('GET secret-plugin → masqué, jamais en clair, source settings', getSecret.body.presente === true && getSecret.body.source === 'settings' && !JSON.stringify(getSecret.body).includes('s3cr3t-adw'), getSecret.body);
+    const Database0 = (await import('better-sqlite3')).default;
+    const dbS = new Database0('data-tests/gimaweb-m3-bookings.db');
+    const brut = dbS.prepare("SELECT value FROM settings WHERE key = 'adw_plugin_secret'").get();
+    dbS.close();
+    verifie('secret CHIFFRÉ en base (pas en clair)', brut && brut.value.startsWith('v1:'), brut && brut.value.slice(0, 12));
 
     // ---- Garde secret ----
     const sansSecret = await fetchApi('/api/bookings/upsert', json('POST', [{ id: 'bk-1' }]));

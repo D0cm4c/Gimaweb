@@ -148,8 +148,11 @@
     // Même pattern que la clé MEC : stockage navigateur en attendant le serveur Node,
     // qui l'utilisera pour appeler l'endpoint inscriptions du plugin WordPress.
 
-    var ADW_SECRET_STORAGE = 'atelierduweb_adw_plugin_secret';
 
+    // v1.6.6 : le secret du plugin se pose COTE SERVEUR (chiffre en base, masque),
+    // comme la cle MEC. Il sert au push entrant (Bearer, meme reseau) ET au pull
+    // X-ADW-Secret (sync-pull). Pas de LAN ici : le site est heberge ailleurs, la synchro
+    // de prod passe par le pull. .env (BOOKINGS_SECRET / ADW_PULL_SECRET) prioritaire.
     function initAdwSecret() {
         var input = document.getElementById('adwPluginSecret');
         var saveBtn = document.getElementById('adwSecretSaveBtn');
@@ -159,29 +162,52 @@
 
         function setStatus(msg) { if (statusEl) statusEl.textContent = msg; }
 
-        var stored = '';
-        try { stored = localStorage.getItem(ADW_SECRET_STORAGE) || ''; } catch (e) { /* stockage indisponible */ }
-        if (stored) {
-            input.value = stored;
-            setStatus('✓ Secret enregistré dans ce navigateur (' + stored.slice(0, 4) + '…' + stored.slice(-4) + ')');
+        function rafraichir() {
+            fetch('/api/parametres/secret-plugin', { credentials: 'same-origin' })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (etat) {
+                    if (!etat) { setStatus('⚠️ Session admin requise pour lire l’état du secret.'); return; }
+                    input.value = '';
+                    if (etat.presente) setStatus('✓ Secret enregistré côté serveur, chiffré (' + etat.masquee + ', ' + (etat.source === 'env' ? 'via .env' : 'base') + ') — utilisé pour le pull X-ADW-Secret (sync-pull) et le push Bearer.');
+                    else setStatus('Aucun secret posé — la synchro des réservations est désactivée.');
+                })
+                .catch(function () { setStatus('⚠️ Serveur injoignable.'); });
         }
 
         saveBtn.addEventListener('click', function () {
             var val = (input.value || '').trim();
-            if (!val) { input.focus(); setStatus('Colle d\u2019abord le secret dans le champ.'); return; }
-            try {
-                localStorage.setItem(ADW_SECRET_STORAGE, val);
-                setStatus('✓ Secret enregistré dans ce navigateur (' + val.slice(0, 4) + '…' + val.slice(-4) + ')');
-            } catch (e) {
-                setStatus('⚠️ Impossible d\u2019enregistrer (stockage indisponible).');
-            }
+            if (!val) { input.focus(); setStatus('Colle d’abord le secret dans le champ.'); return; }
+            saveBtn.disabled = true;
+            fetch('/api/parametres/secret-plugin', {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ secret: val })
+            }).then(function (r) {
+                if (!r.ok) throw r;
+                return r.json();
+            }).then(function (etat) {
+                input.value = '';
+                setStatus('✓ Secret enregistré côté serveur, chiffré (' + etat.masquee + ') — sync-pull (X-ADW-Secret) et push Bearer opérationnels.');
+                if (window.ADWNotifications) window.ADWNotifications.refresh();
+            }).catch(function (r) {
+                setStatus(r && r.status === 401 ? '⚠️ Session admin requise.' : '⚠️ Enregistrement refusé.');
+            }).then(function () { saveBtn.disabled = false; });
         });
 
         clearBtn.addEventListener('click', function () {
-            input.value = '';
-            try { localStorage.removeItem(ADW_SECRET_STORAGE); } catch (e) { /* ignore */ }
-            setStatus('Secret effacé de ce navigateur.');
+            fetch('/api/parametres/secret-plugin', {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ secret: '' })
+            }).then(function (r) { return r.ok ? r.json() : null; })
+              .then(function () {
+                  input.value = '';
+                  setStatus('Secret effacé — synchro des réservations désactivée.');
+              })
+              .catch(function () { setStatus('⚠️ Serveur injoignable.'); });
         });
+
+        rafraichir();
     }
 
     if (document.readyState !== 'loading') initAdwSecret();

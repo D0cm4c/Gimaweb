@@ -4,6 +4,7 @@
 // Matching hiérarchique : n° de membre > email exact (LOWER) > nom+prénom (candidats — jamais auto).
 import express from 'express';
 import crypto from 'crypto';
+import { chiffrerSecret, dechiffrerSecret } from './secrets.js';
 
 const nouvelId = (p) => `${p}-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
 
@@ -12,15 +13,33 @@ const normaliserNom = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[
 export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () => null, sessionValide = () => false } = {}) => {
     const api = express.Router();
 
-    // ---- Garde : endpoint appelé par le plugin WP avec un secret server-to-server ----
-    const BOOKINGS_SECRET = process.env.BOOKINGS_SECRET || '';
+    // ---- Secret du plugin WP (push entrant Bearer + pull X-ADW-Secret) ----
+    // v1.6.6 : posé dans la page Paramètres (table settings, CHIFFRÉ secrets.js, masqué),
+    // .env (BOOKINGS_SECRET / ADW_PULL_SECRET) prioritaire si rempli. Pas de LAN : le site
+    // est hébergé ailleurs, donc la synchro de prod passe par le PULL (sync-pull) ; le push
+    // entrant ne sert que si plugin et serveur sont sur le même réseau.
+    const getSetting = (k) => {
+        const r = db.prepare('SELECT value FROM settings WHERE key = ?').get(k);
+        return r ? String(r.value || '') : '';
+    };
+    const secretPluginSettings = () => {
+        let v = getSetting('adw_plugin_secret').trim();
+        if (v && !v.startsWith('v1:')) { // migration transparente valeur en clair
+            v = chiffrerSecret(v);
+            db.prepare("INSERT INTO settings (key, value) VALUES ('adw_plugin_secret', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(v);
+        }
+        return dechiffrerSecret(v);
+    };
+    const bookingsSecret = () => (process.env.BOOKINGS_SECRET || '').trim() || secretPluginSettings();
+    const pullSecret = () => (process.env.ADW_PULL_SECRET || '').trim() || secretPluginSettings();
     // audit nov. 2026 (v1.5.23) : comparaison en temps constant (sha256 des deux côtés) — plus de === sur le secret
     const secretOk = (req) => {
-        if (!BOOKINGS_SECRET) return false;
+        const secret = bookingsSecret();
+        if (!secret) return false;
         const auth = req.headers.authorization || '';
         const fourni = auth.startsWith('Bearer ') ? auth.slice(7) : (req.get('x-adw-secret') || '');
         const hFourni = crypto.createHash('sha256').update(String(fourni), 'utf8').digest();
-        const hAttendu = crypto.createHash('sha256').update(BOOKINGS_SECRET, 'utf8').digest();
+        const hAttendu = crypto.createHash('sha256').update(secret, 'utf8').digest();
         return crypto.timingSafeEqual(hFourni, hAttendu);
     };
 
@@ -124,10 +143,34 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
         return { ajoutes, misAJour };
     };
 
+    // ---- Secret du plugin, posé depuis la page Paramètres (chiffré, jamais renvoyé en clair) ----
+    api.get('/parametres/secret-plugin', (req, res) => {
+        if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
+        const s = secretPluginSettings();
+        res.json({
+            presente: Boolean(s),
+            masquee: s ? s.slice(0, 4) + '…' + s.slice(-4) : '',
+            source: ((process.env.BOOKINGS_SECRET || '') || (process.env.ADW_PULL_SECRET || '')) ? 'env' : (s ? 'settings' : null)
+        });
+    });
+    api.put('/parametres/secret-plugin', (req, res) => {
+        if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
+        const secret = String(req.body?.secret ?? '').trim();
+        if (secret === '') {
+            db.prepare("DELETE FROM settings WHERE key = 'adw_plugin_secret'").run();
+            notifier('info', '🔐 Secret du plugin ADW MEC API effacé — push entrant désactivé, pull à reconfigurer.', 'warning');
+            return res.json({ presente: false, masquee: '' });
+        }
+        if (secret.length < 8) return res.status(400).json({ erreur: 'Ce secret semble trop court.' });
+        db.prepare("INSERT INTO settings (key, value) VALUES ('adw_plugin_secret', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(chiffrerSecret(secret));
+        notifier('info', '🔐 Secret du plugin ADW MEC API enregistré (chiffré) — push Bearer (même réseau) + pull X-ADW-Secret (sync-pull).', 'success');
+        res.json({ presente: true, masquee: secret.slice(0, 4) + '…' + secret.slice(-4), source: 'settings' });
+    });
+
     // ---- Réception (plugin WP, server-to-server, secret) ----
     api.post('/bookings/upsert', (req, res) => {
-        if (!BOOKINGS_SECRET) {
-            return res.status(503).json({ erreur: 'BOOKINGS_SECRET non configuré sur le serveur.' });
+        if (!bookingsSecret()) {
+            return res.status(503).json({ erreur: 'Secret du plugin non configuré — carte « Secret du plugin ADW MEC API » (Paramètres) ou BOOKINGS_SECRET dans le .env.' });
         }
         if (!secretOk(req)) return res.status(401).json({ erreur: 'Secret invalide.' });
         const bookings = req.body;
@@ -145,9 +188,9 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
     // header X-ADW-Secret = ADW_PULL_SECRET (.env, même valeur que côté WP). Garde session admin.
     api.post('/bookings/sync-pull', async (req, res) => {
         if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
-        const pullSecret = process.env.ADW_PULL_SECRET || '';
+        const secretPull = pullSecret();
         const wpBase = process.env.WP_BASE || '';
-        if (!pullSecret || !wpBase) return res.status(503).json({ erreur: 'ADW_PULL_SECRET / WP_BASE non configurés dans le .env du serveur.' });
+        if (!secretPull || !wpBase) return res.status(503).json({ erreur: 'Secret du plugin / WP_BASE non configurés — carte « Secret du plugin ADW MEC API » (Paramètres) ou ADW_PULL_SECRET / WP_BASE dans le .env.' });
         try {
             const origine = new URL(wpBase).origin;
             const depuis = db.prepare('SELECT MAX(synced_at) AS m FROM bookings_remote').get();
@@ -155,7 +198,7 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
             const recus = [];
             for (let page = 1; page <= 20; page++) {
                 const url = `${origine}/wp-json/adw-mec/v1/inscriptions?since=${encodeURIComponent(since)}&per_page=100&page=${page}`;
-                const r = await fetch(url, { headers: { Accept: 'application/json', 'X-ADW-Secret': pullSecret }, signal: AbortSignal.timeout(15000) });
+                const r = await fetch(url, { headers: { Accept: 'application/json', 'X-ADW-Secret': secretPull }, signal: AbortSignal.timeout(15000) });
                 if (!r.ok) return res.status(502).json({ erreur: `Pull WP impossible (HTTP ${r.status}).` });
                 const items = await r.json();
                 if (!Array.isArray(items) || !items.length) break;
