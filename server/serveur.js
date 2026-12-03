@@ -251,7 +251,10 @@ app.use(express.static(path.join(RACINE, 'public')));
 app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
     console.error(`[gimaweb] erreur ${req.method} ${req.url} :`, err && err.stack ? err.stack : err);
     const statut = Number(err && err.status) >= 400 && Number(err && err.status) < 600 ? Number(err.status) : 500;
-    const message = (statut < 500 && err && err.expose) ? String(err.message || 'Requête invalide.') : 'Erreur serveur interne.';
+    // issue #20 : un 413 body-parser parle anglais ("request entity too large") — message FR explicite
+    const message = err && err.type === 'entity.too.large'
+        ? 'Fichier trop volumineux — l’import XML accepte jusqu’à 64 Mo (les autres requêtes : 2 Mo).'
+        : (statut < 500 && err && err.expose) ? String(err.message || 'Requête invalide.') : 'Erreur serveur interne.';
     if (req.path.startsWith('/api/')) return res.status(statut).json({ erreur: message });
     res.status(statut).type('text/plain').send(message);
 });
