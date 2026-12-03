@@ -54,11 +54,11 @@ export const creerApiFormations = (db, { apresSync = null, sessionValide = () =>
                 db.prepare(
                     `UPDATE formations SET title = ?, start_date = ?, date_text = ?, time_label = ?, duration = ?, excerpt = ?,
                      url = ?, categories = ?, price = COALESCE(?, price), location = COALESCE(?, location),
-                     organizer = COALESCE(?, organizer), labels = COALESCE(?, labels), synced_at = ? WHERE event_id = ?`
+                     organizer = COALESCE(?, organizer), labels = COALESCE(?, labels), mec_availability = COALESCE(?, mec_availability), synced_at = ? WHERE event_id = ?`
                 ).run(
                     ev.title, ev.startDate || null, ev.dateText || null, ev.timeLabel || null, ev.duration || null, ev.excerpt || null,
                     ev.url || null, categories || null, ev.price || null, ev.location || null, ev.organizer || null,
-                    (ev.labels || []).join(', ') || null, now, String(ev.id)
+                    (ev.labels || []).join(', ') || null, ev.availability ? JSON.stringify(ev.availability) : null, now, String(ev.id)
                 );
                 misesAJour += 1;
                 keptIds.push(existing.id);
@@ -66,12 +66,13 @@ export const creerApiFormations = (db, { apresSync = null, sessionValide = () =>
                 const formationId = nouvelId('f');
                 db.prepare(
                     `INSERT INTO formations (id, event_id, title, start_date, date_text, time_label, duration, excerpt, url,
-                                             categories, price, location, organizer, labels, room_id, synced_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                                             categories, price, location, organizer, labels, mec_availability, room_id, synced_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
                 ).run(
                     formationId, String(ev.id), ev.title, ev.startDate || null, ev.dateText || null, ev.timeLabel || null,
                     ev.duration || null, ev.excerpt || null, ev.url || null, categories || null,
-                    ev.price || null, ev.location || null, ev.organizer || null, (ev.labels || []).join(', ') || null, null, now
+                    ev.price || null, ev.location || null, ev.organizer || null, (ev.labels || []).join(', ') || null,
+                    ev.availability ? JSON.stringify(ev.availability) : null, null, now
                 );
                 ajoutees += 1;
                 keptIds.push(formationId);
