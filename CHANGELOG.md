@@ -305,3 +305,9 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - Chaque carte de `parametres.html` a un `id` (`card-backup`, `card-equipe`, `card-formateurs`, `card-salles`, `card-mec`, `card-plugin`, `card-calendrier`, `card-mdp`, `card-rgpd`) ; `layout.js` affiche sous « Paramètres » un **sous-menu d'ancres** (`#sideSubnav`) listant les cartes quand on est dans la section, masqué ailleurs. `scroll-margin-top` sur les cartes (topbar sticky).
 - Bumps cache : `layout.js?v=13`, `styles.css?v=94` (normalisé sur les 14 pages).
 - Tests m7-dom : carte simplifiée (plus de liste d'étapes, champs présents), sous-menu visible avec 9 ancres toutes résolues (dont `#card-calendrier`), masqué hors Paramètres → **207/207**. Régression 15 suites vertes, lint 0 erreur.
+
+## v1.6.4 — fermeture des issues #20, #75, #2
+
+- **#20 (413 import XML)** : le fix existait depuis v1.2.1 (parseur dédié 64 Mo sur `/api/membres/import`, monté avant le global 2 Mo, session admin vérifiée avant parse ; test m5d > 8 Mo). Ajout du message 413 en français côté client (« Fichier trop volumineux — l'import XML accepte jusqu'à 64 Mo… ») au lieu du brut anglais de body-parser + test de régression (hors import, > 2 Mo → 413 FR). **Closes #20**
+- **#75 (plugin v0.6.0, partie serveur)** : `member_no` du push bookings est normalisé (chiffres extraits, ex. « ADW-1234 » → 1234) avant le matching — sinon `Number()` produisait NaN (aucun match, voire 500). Test m3 : `member_no: 'ADW-1002'` → match certain `member_no` + auto-rattachement. Le reste de la checklist #75 est opérationnel (côté WP : secret, activation push, « Envoyer maintenant »). **Closes #75**
+- **#2 (contrat maquette → serveur, miroir app #150)** : contrat tenu et documenté (`docs/CONTRAT-API.md` à jour, interface `ADWDatabase` = endpoints REST, schéma de la maquette = base de départ avec migrations, M0→M5 livrés, v1.6.4 en prod). **Closes #2**

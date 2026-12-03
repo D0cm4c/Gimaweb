@@ -152,6 +152,16 @@ try {
     dbN.close();
     verifie('base notifications vide après purge des lues', restantes === 0, restantes);
 
+    // issue #75 : member_no formaté « ADW-1002 » (champ reg 26 du plugin) → chiffres extraits → matching member_no
+    await fetchApi('/api/bookings/upsert', avecSecret(json('POST', [
+        { id: 'bk-99', event_id: '301', member_no: 'ADW-1002', first_name: 'Maurice', last_name: 'Inconnu', email: 'personne@test.be', booked_at: '2026-11-23 10:00:00', status: 'confirmed' }
+    ])));
+    const fileApres = await fetchApi('/api/bookings/non-traites');
+    const bk9 = (fileApres.body || []).find((b) => b.id === 'bk-99');
+    verifie('member_no « ADW-1002 » → match certain method member_no (chiffres extraits)', Boolean(bk9 && bk9.match && bk9.match.certain === true && bk9.match.method === 'member_no'), bk9 && bk9.match);
+    const auto2 = await fetchApi('/api/bookings/traitement-automatique', json('POST'));
+    verifie('auto-traitement : bk-99 rattaché automatiquement', auto2.status === 200 && auto2.body.traites === 1, auto2.body);
+
     const nonLivree = await fetchApi('/api/inconnu');
     verifie('endpoint inconnu → 501', nonLivree.status === 501);
 } catch (e) {
