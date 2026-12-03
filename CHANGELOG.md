@@ -644,3 +644,11 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 ## v1.6.7 — carte « Secret du plugin » : bouton « 🎲 Générer »
 
 - Le bouton génère un secret aléatoire 32 octets (64 hex, `crypto.getRandomValues`) directement dans le champ : à copier ensuite dans WordPress (Réglages → ADW MEC API → X-ADW-Secret) puis « Enregistrer » côté Gimaweb. Test m7-dom : clic → champ = 64 hex.
+
+## v1.6.8 — fix contrat du PULL (trouvé par la démo « vrais points » avec les exports WXR réels d'atelierduweb.be)
+
+- **Bug réel exposé par la démo** : `POST /api/bookings/sync-pull` attendait un **tableau brut** de réservations, mais le plugin renvoie l'enveloppe `{ version, count, items: [...] }` avec `name`/`date`/`status = post_status WP` → le pull retournait silencieusement `{ recus: 0 }` contre le vrai site (201 `mec-books` ignorés).
+- **Fix** (`server/api-bookings.js`) : `normaliserBookingPull()` aplati l'enveloppe plugin (`items` ou tableau brut accepté) — `name` → `first_name`/`last_name`, `date` → `booked_at`, `publish`→`CONFIRMED`, `pending`→`PENDING`, `trash`→`CANCELED` (le miroir de désinscription matche déjà `CANCELED`/`TRASH`). Boucle de pages avec dédoublonnage par `id` (garde anti page ignorée côté plugin).
+- **Preuve** : démo jetable (`/tmp/demo-pull-reel.mjs`) — mock du site = port fidèle de `module-bookings.php` alimenté par les vrais exports (71 `mec-events` + 201 `mec-books`) : pull #1 → `recus: 201, ajoutes: 201` (pages 1-3), file = 194 non traités (7 `trash` ignorés par le miroir), matching email certain → 4 auto-liés aux vraies formations (titres réels), annulation `trash` côté site → pull #2 incrémental → désinscription miroir 🔴, pull #3 → `ajoutes: 0` (idempotent, aucun doublon). Secret posé via l'API Paramètres (chiffré `v1:` en base, masqué en GET), 503 sans secret, 401/401 côté site sans/mauvais `X-ADW-Secret`.
+- Test m3 : le mock WP retourne désormais la **vraie enveloppe du plugin** (contrat verrouillé) — 46/46. Suite complète verte, lint 0 erreur.
+- Côté plugin : `page` (pagination `paged`) ajouté à `/inscriptions` (branche `vibe/inscriptions-paged-136067`) — sans ça, au-delà de 100 réservations chaque page renvoyait les 100 mêmes.

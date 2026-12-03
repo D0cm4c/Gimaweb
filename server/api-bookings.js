@@ -183,6 +183,35 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
         res.json({ ajoutes, misAJour, desinscriptions: retraits.length, retraits });
     });
 
+    // Normalisation d'une réservation TIRÉE du site (plugin ADW MEC API) :
+    // le plugin répond une enveloppe { version, count, items: [...] } avec des items
+    // { id, event_id, event_title, date, created, modified, name, email, count, status, member_no, fields }
+    // où status = post_status WP (publish/pending/trash). On aplati au format interne
+    // { id, event_id, member_no, first_name, last_name, email, booked_at, status }.
+    // Le format push ({ first_name, last_name, booked_at, status: CONFIRMED|CANCELED }) passe tel quel.
+    const normaliserBookingPull = (b) => {
+        let firstName = String(b.first_name || '');
+        let lastName = String(b.last_name || '');
+        if (!firstName && !lastName && b.name) {
+            const parts = String(b.name).trim().split(/\s+/);
+            firstName = parts.shift() || '';
+            lastName = parts.join(' ');
+        }
+        const brut = String(b.status || '').toLowerCase();
+        const mapStatut = { publish: 'CONFIRMED', pending: 'PENDING', trash: 'CANCELED', private: 'CONFIRMED', draft: 'DRAFT' };
+        const status = mapStatut[brut] || String(b.status || '').toUpperCase() || 'CONFIRMED';
+        return {
+            id: b.id,
+            event_id: b.event_id,
+            member_no: b.member_no ?? null,
+            first_name: firstName,
+            last_name: lastName,
+            email: String(b.email || ''),
+            booked_at: String(b.booked_at || b.date || ''),
+            status,
+        };
+    };
+
     // ---- Pull de secours (issue #75) : le serveur TIRE les inscriptions depuis le plugin WP ----
     // GET {origine WP}/wp-json/adw-mec/v1/inscriptions?since=<dernier synced_at>&per_page=100&page=N
     // header X-ADW-Secret = ADW_PULL_SECRET (.env, même valeur que côté WP). Garde session admin.
@@ -196,14 +225,18 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
             const depuis = db.prepare('SELECT MAX(synced_at) AS m FROM bookings_remote').get();
             const since = (depuis && depuis.m) ? depuis.m : '1970-01-01 00:00:00';
             const recus = [];
+            const vus = new Set();
             for (let page = 1; page <= 20; page++) {
                 const url = `${origine}/wp-json/adw-mec/v1/inscriptions?since=${encodeURIComponent(since)}&per_page=100&page=${page}`;
                 const r = await fetch(url, { headers: { Accept: 'application/json', 'X-ADW-Secret': secretPull }, signal: AbortSignal.timeout(15000) });
                 if (!r.ok) return res.status(502).json({ erreur: `Pull WP impossible (HTTP ${r.status}).` });
-                const items = await r.json();
-                if (!Array.isArray(items) || !items.length) break;
-                recus.push(...items);
-                if (items.length < 100) break;
+                const data = await r.json();
+                // enveloppe plugin { version, count, items } (contrat réel) ou tableau brut (rétro-compat)
+                const items = Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []);
+                const nouveaux = items.map(normaliserBookingPull).filter((b) => b.id != null && !vus.has(String(b.id)));
+                for (const b of nouveaux) vus.add(String(b.id));
+                recus.push(...nouveaux);
+                if (items.length < 100 || !nouveaux.length) break;
             }
             const { ajoutes, misAJour } = appliquerUpsert(recus);
             const retraits = appliquerMiroir();

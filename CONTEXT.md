@@ -557,3 +557,10 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 ## Session ad0050 — libellé du bouton « Visite anonyme » (modale de pointage)
 
 - Demande utilisateur : la mention « (1 €) » est retirée du bouton `anonVisitBtn` de la modale de pointage du dashboard (`public/index.html`). Le tarif de 1 € reste appliqué côté serveur (`TARIFS.visite`) — seul l'affichage change. Changement identique dans la maquette (repo app, `index.html`). Aucun test ne référait au libellé du bouton.
+
+## Session 136067 — v1.6.8 : le contrat du PULL vérifié contre les vrais exports du site
+
+- **Leçon** : la démo « vrais points » (exports WXR réels d'atelierduweb.be : 71 `mec-events` + 201 `mec-books`, mock = port fidèle de `module-bookings.php`) a montré que `sync-pull` v1.6.7 recevait l'enveloppe `{version,count,items}` du plugin mais n'en lisait que les tableaux bruts → `recus: 0` **silencieux** contre le vrai site. Toujours tester un flux d'intégration contre un **exemple réel de la réponse** (pas seulement contre son propre mock).
+- **Contrat acté** : pull = `GET /wp-json/adw-mec/v1/inscriptions?since=&per_page=100&page=` → `{version,count,items:[{id,event_id,event_title,date,created,modified,name,email,count,status(post_status),member_no,fields}]}` ; Gimaweb aplati (`name`→first/last, `date`→`booked_at`, `publish`→CONFIRMED, `trash`→CANCELED). `member_no` = champ reg dont le libellé contient « membre » (pas encore présent dans le formulaire MEC au 03/12/2026 → matching par **email** en attendant).
+- **Plugin** : `page`/`paged` ajouté à `/inscriptions` (sinon >100 réservations = mêmes 100 à chaque page).
+- **Règle** : pagination côté Gimaweb = `per_page=100&page=N` + dédoublonnage par `id` + break si page < 100 ou aucun nouvel id.
