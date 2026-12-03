@@ -174,9 +174,19 @@
                 .catch(function () { setStatus('⚠️ Serveur injoignable.'); });
         }
 
+        var genBtn = document.getElementById('adwSecretGenBtn');
+        if (genBtn) genBtn.addEventListener('click', function () {
+            var buf = new Uint8Array(32);
+            (window.crypto || {}).getRandomValues ? window.crypto.getRandomValues(buf) : null;
+            var val = Array.prototype.map.call(buf, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+            input.value = val;
+            input.focus();
+            setStatus('🎲 Secret généré (64 caractères hex) — copie-le aussi dans WordPress (Réglages → ADW MEC API → X-ADW-Secret), puis Enregistrer ici.');
+        });
+
         saveBtn.addEventListener('click', function () {
             var val = (input.value || '').trim();
-            if (!val) { input.focus(); setStatus('Colle d’abord le secret dans le champ.'); return; }
+            if (!val) { input.focus(); setStatus('Colle d’abord le secret dans le champ (ou « 🎲 Générer »).'); return; }
             saveBtn.disabled = true;
             fetch('/api/parametres/secret-plugin', {
                 method: 'PUT', credentials: 'same-origin',

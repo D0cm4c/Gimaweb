@@ -146,7 +146,7 @@ for (const p of PAGES) {
     const lien = footer && footer.querySelector('a.side-external');
     const ordre = footer && [...footer.children].indexOf(v) < [...footer.children].indexOf(lien);
     verifie('sidebar : bloc version présent avant le lien atelierduweb.be', Boolean(v && lien && ordre), v && v.textContent);
-    verifie('sidebar : « Gimaweb v1.6.6 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.6', v && v.textContent);
+    verifie('sidebar : « Gimaweb v1.6.7 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.7', v && v.textContent);
     const sn2 = w2.document.getElementById('sideSubnav');
     verifie('sidebar : sous-menu d’ancres MASQUÉ hors de Paramètres (membres.html)', Boolean(sn2 && sn2.hidden && sn2.children.length === 0));
 }
@@ -874,6 +874,12 @@ if (pass2) {
         wp3.document.getElementById('calList') && wp3.document.getElementById('calStatus')));
     const noteCarte = wp3.document.querySelector('.settings-card[aria-labelledby="calTitle"] .settings-note');
     verifie('carte calendrier simplifiée (plus de liste d’étapes ; champs URL/user/pass + boutons présents)', !wp3.document.getElementById('calMiseEnRoute') && Boolean(wp3.document.getElementById('calHomeUrl') && wp3.document.getElementById('calUser') && wp3.document.getElementById('calPass') && wp3.document.getElementById('calSaveBtn') && wp3.document.getElementById('calDiscoverBtn')));
+    const genBtn = wp3.document.getElementById('adwSecretGenBtn');
+    verifie('carte secret plugin : bouton « 🎲 Générer » présent', Boolean(genBtn));
+    if (genBtn) {
+        genBtn.click();
+        verifie('clic « Générer » → champ rempli d’un secret hex 64 caractères', /^[0-9a-f]{64}$/.test(wp3.document.getElementById('adwPluginSecret').value), wp3.document.getElementById('adwPluginSecret').value.slice(0, 12));
+    }
     verifie('carte : la note rappelle le .env prioritaire (NEXTCLOUD_USER/NEXTCLOUD_PASS)', Boolean(noteCarte) && noteCarte.textContent.includes('NEXTCLOUD_USER') && noteCarte.textContent.includes('.env'), noteCarte && noteCarte.textContent.slice(0, 80));
     // v1.6.x : sous-menu d'ancres dans la sidebar quand on est dans Paramètres
     const subnav = wp3.document.getElementById('sideSubnav');

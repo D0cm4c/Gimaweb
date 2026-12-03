@@ -640,3 +640,7 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - La carte « Secret du plugin ADW MEC API » alimente désormais le serveur : `GET/PUT /api/parametres/secret-plugin` (garde admin) stockent `adw_plugin_secret` **chiffré AES-256-GCM** (`secrets.js`), affiché masqué, jamais renvoyé en clair. `.env` (`BOOKINGS_SECRET` / `ADW_PULL_SECRET`) prioritaire si rempli. Migration transparente des valeurs en clair.
 - Le secret sert aux deux directions : push entrant `POST /api/bookings/upsert` (Bearer, même réseau uniquement) et **pull** `POST /api/bookings/sync-pull` (`X-ADW-Secret` vers `/wp-json/adw-mec/v1/inscriptions`). Pas de LAN (site hébergé ailleurs) : la synchro de prod est le pull ; aucun port ouvert côté Gimaweb.
 - 503 explicite « carte Paramètres ou .env » si aucun secret. Tests m3 : 503 avant pose, PUT/GET masqués, secret chiffré en base (`v1:`), upsert + sync-pull opérationnels via le secret Paramètres.
+
+## v1.6.7 — carte « Secret du plugin » : bouton « 🎲 Générer »
+
+- Le bouton génère un secret aléatoire 32 octets (64 hex, `crypto.getRandomValues`) directement dans le champ : à copier ensuite dans WordPress (Réglages → ADW MEC API → X-ADW-Secret) puis « Enregistrer » côté Gimaweb. Test m7-dom : clic → champ = 64 hex.
