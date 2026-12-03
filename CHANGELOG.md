@@ -292,3 +292,10 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **Cause** : `CREATE UNIQUE INDEX … ON locations(calendar_uid)` était dans `schema.sql`, exécuté AVANT la migration `ALTER TABLE` de `serveur.js` → sur toute base antérieure (table `locations` sans la colonne), `db.exec(schema.sql)` plantait au boot : `SqliteError: no such column: calendar_uid`. Les tests passaient car ils créent des bases neuves.
 - **Fix** : l'index est créé dans `serveur.js` APRÈS la migration (colonne d'abord, index ensuite) ; `schema.sql` garde la colonne dans le CREATE TABLE (bases neuves) avec un commentaire d'interdiction.
 - **Test de régression** (`tests/m0.js`) : une base « ancienne » (locations sans `calendar_uid`) doit booter → `GET /api/sante` OK + colonne + index + `calendar_events` présents. m0 : 22/22. Régression 15 suites vertes, lint 0 erreur.
+
+## v1.6.2 — Paramètres : carte « Calendrier Nextcloud » simplifiée + sous-menu d'ancres dans la sidebar
+
+- Carte calendrier simplifiée : la liste « mise en route » en 4 étapes est retirée, la note tient en 2 lignes (URL CalDAV + identifiants masqués, `.env` prioritaire, revue dans Locations → 📅). Champs et boutons inchangés.
+- Chaque carte de `parametres.html` a un `id` (`card-backup`, `card-equipe`, `card-formateurs`, `card-salles`, `card-mec`, `card-plugin`, `card-calendrier`, `card-mdp`, `card-rgpd`) ; `layout.js` affiche sous « Paramètres » un **sous-menu d'ancres** (`#sideSubnav`) listant les cartes quand on est dans la section, masqué ailleurs. `scroll-margin-top` sur les cartes (topbar sticky).
+- Bumps cache : `layout.js?v=13`, `styles.css?v=94` (normalisé sur les 14 pages).
+- Tests m7-dom : carte simplifiée (plus de liste d'étapes, champs présents), sous-menu visible avec 9 ancres toutes résolues (dont `#card-calendrier`), masqué hors Paramètres → **207/207**. Régression 15 suites vertes, lint 0 erreur.
