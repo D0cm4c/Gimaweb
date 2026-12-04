@@ -7,14 +7,20 @@ import fs from 'fs';
 const hash = crypto.createHash('sha256').update('chantier', 'utf8').digest('hex');
 fs.rmSync('data-tests', { recursive: true, force: true });
 
-// Mock WP : endpoint pull du plugin (issue #75) — vérifie le header X-ADW-Secret
+// Mock WP : endpoint pull du plugin (issue #75) — vérifie le header X-ADW-Secret.
+// Contrat RÉEL du plugin (module-bookings.php) : enveloppe { version, count, items }
+// avec items { id, event_id, event_title, date, created, modified, name, email, count, status=post_status, member_no, fields }
 const mockWp = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
     if (req.url.startsWith('/wp-json/adw-mec/v1/inscriptions')) {
         if ((req.headers['x-adw-secret'] || '') !== 's3cr3t-adw') { res.statusCode = 401; return res.end('{}'); }
-        return res.end(JSON.stringify([
-            { id: 'bk-p1', event_id: '301', member_no: null, first_name: 'Pull', last_name: 'Test', email: 'pull@test.be', booked_at: '2026-11-24 10:00:00', status: 'CONFIRMED' }
-        ]));
+        const items = [
+            { id: 'bk-p1', event_id: '301', event_title: 'WordPress débutant', date: '2026-11-24 10:00:00', created: '2026-11-24 08:00:00', modified: '2026-11-24 08:00:00', name: 'Pull Test', email: 'pull@test.be', count: 1, status: 'publish', member_no: null, fields: {} },
+            { id: 'bk-p2', event_id: '301', event_title: 'WordPress débutant', date: '2026-11-25 10:00:00', created: '2026-11-25 08:00:00', modified: '2026-11-25 08:00:00', name: 'Annulé Test', email: 'annule@test.be', count: 1, status: 'trash', member_no: null, fields: {} },
+            // doublon intra-page de bk-p1 (1re occurrence gagne, pas de re-écriture du statut)
+            { id: 'bk-p1', event_id: '301', event_title: 'WordPress débutant', date: '2026-11-24 10:00:00', created: '2026-11-24 08:00:00', modified: '2026-11-24 08:00:00', name: 'Pull Test', email: 'pull@test.be', count: 1, status: 'publish', member_no: null, fields: {} }
+        ];
+        return res.end(JSON.stringify({ version: '0.6.1', count: items.length, items }));
     }
     res.statusCode = 404; res.end('{}');
 });
@@ -193,6 +199,13 @@ try {
     verifie('member_no « ADW-1002 » → match certain method member_no (chiffres extraits)', Boolean(bk9 && bk9.match && bk9.match.certain === true && bk9.match.method === 'member_no'), bk9 && bk9.match);
     const auto2 = await fetchApi('/api/bookings/traitement-automatique', json('POST'));
     verifie('auto-traitement : bk-99 rattaché automatiquement', auto2.status === 200 && auto2.body.traites === 1, auto2.body);
+    // v1.6.8 : member_no en texte libre (ex. adresse) = JAMAIS un match member_no (garde regex format)
+    await fetchApi('/api/bookings/upsert', avecSecret(json('POST', [
+        { id: 'bk-98', event_id: '301', member_no: "Rue de l'ourthe, 8", first_name: 'Faux', last_name: 'Match', email: 'faux.match@test.be', booked_at: '2026-11-23 11:00:00', status: 'confirmed' }
+    ])));
+    const fileApres98 = await fetchApi('/api/bookings/non-traites');
+    const bk8 = (fileApres98.body || []).find((b) => b.id === 'bk-98');
+    verifie('member_no « Rue de l\'ourthe, 8 » → PAS de match member_no (texte libre rejeté)', Boolean(bk8 && bk8.match && bk8.match.method !== 'member_no' && bk8.match.certain === false), bk8 && bk8.match);
 
     // issue #75 : pull de réconciliation (session admin + X-ADW-Secret côté serveur)
     verifie('sync-pull sans session → 401', (await fetchApi('/api/bookings/sync-pull', json('POST'))).status === 401);
@@ -200,9 +213,17 @@ try {
     const cookie3 = (co3.headers.get('set-cookie') || '').split(';')[0];
     const avecCookie3 = (opts) => ({ ...opts, headers: { ...(opts.headers || {}), Cookie: cookie3 } });
     const pull1 = await fetchApi('/api/bookings/sync-pull', avecCookie3(json('POST')));
-    verifie('sync-pull admin → 200, 1 réservation reçue du site', pull1.status === 200 && pull1.body.recus === 1 && pull1.body.ajoutes === 1, pull1.body);
+    verifie('sync-pull admin → 200, recus 2 (doublon intra-page ignoré), ajoutes 2', pull1.status === 200 && pull1.body.recus === 2 && pull1.body.ajoutes === 2, pull1.body);
     const pull2 = await fetchApi('/api/bookings/sync-pull', avecCookie3(json('POST')));
-    verifie('2e pull (since) → idempotent, 0 ajouté', pull2.status === 200 && pull2.body.ajoutes === 0 && pull2.body.misAJour === 1, pull2.body);
+    verifie('2e pull (since) → idempotent, 0 ajouté', pull2.status === 200 && pull2.body.ajoutes === 0 && pull2.body.misAJour === 2, pull2.body);
+    const qPull = await fetchApi('/api/bookings/non-traites');
+    const bp1 = (qPull.body || []).find((b) => b.id === 'bk-p1');
+    verifie('pull : item aplati (name → first/last, date → booked_at, publish → CONFIRMED)', Boolean(bp1 && bp1.first_name === 'Pull' && bp1.last_name === 'Test' && bp1.booked_at === '2026-11-24 10:00:00' && bp1.status === 'CONFIRMED'), bp1);
+    verifie('pull : booking trash → hors file (miroir)', !(qPull.body || []).some((b) => b.id === 'bk-p2'));
+    const dbP = new Database('data-tests/gimaweb-m3-bookings.db');
+    const rowP2 = dbP.prepare("SELECT status, processed_action FROM bookings_remote WHERE id = 'bk-p2'").get();
+    dbP.close();
+    verifie('pull : bk-p2 en base = CANCELED + ignored (trash → CANCELED)', rowP2 && rowP2.status === 'CANCELED' && rowP2.processed_action === 'ignored', rowP2);
 
     const nonLivree = await fetchApi('/api/inconnu');
     verifie('endpoint inconnu → 501', nonLivree.status === 501);

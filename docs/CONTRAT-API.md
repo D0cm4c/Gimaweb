@@ -75,7 +75,9 @@ Parseur serveur sans dépendance (`server/import-xml.js`), mappings identiques �
 | `matchBookingToMember(booking)` | **matching hiérarchique : n° de membre > email exact (LOWER) > nom+prénom (candidats, jamais auto) > création** |
 | `applyMirror()` | le site vend, l'app gère : désinscription locale auto quand la résa est annulée côté site — toujours notifiée |
 
-→ `POST /api/bookings/upsert` (protégé par le secret du plugin) · `GET/PUT /api/parametres/secret-plugin` (garde admin — secret posé dans Paramètres, chiffré, masqué) · `POST /api/bookings/sync-pull` (session admin — pull de secours : tire `GET /wp-json/adw-mec/v1/inscriptions?since=…` avec `X-ADW-Secret: ADW_PULL_SECRET`, idempotent via `since`) · `GET /api/bookings/non-traites` · `PUT /api/bookings/:id/traitement` · matching exécuté serveur.
+→ `POST /api/bookings/upsert` (protégé par le secret du plugin) · `GET/PUT /api/parametres/secret-plugin` (garde admin — secret posé dans Paramètres, chiffré, masqué) · `POST /api/bookings/sync-pull` (session admin — pull de secours : tire `GET /wp-json/adw-mec/v1/inscriptions?since=…&per_page=100&page=N` avec `X-ADW-Secret: ADW_PULL_SECRET`, idempotent via `since` + dédoublonnage par id) · `GET /api/bookings/non-traites` · `PUT /api/bookings/:id/traitement` · matching exécuté serveur.
+
+**Contrat du pull (v1.6.8)** : le plugin répond l'enveloppe `{ version, count, items: [...] }` avec des items `{ id, event_id, event_title, date, created, modified, name, email, count, status, member_no, fields }` (`status` = post_status WP : `publish`/`pending`/`trash`). `sync-pull` aplati ça en interne : `name` → `first_name`/`last_name`, `date` → `booked_at`, `publish`→`CONFIRMED`, `pending`→`PENDING`, `trash`→`CANCELED` (miroir de désinscription). Le format push (`first_name`, `last_name`, `booked_at`, `status: CONFIRMED|CANCELED`) reste accepté tel quel. Vérifié contre les vrais exports WXR d'atelierduweb.be (201 `mec-books`) — voir CHANGELOG v1.6.8.
 
 ### Salles, Suggestions, Tickets, Équipe
 `listRooms/addRoom/renameRoom/deleteRoom` → `GET/POST/PUT/DELETE /api/salles` · `addSuggestion/listSuggestions/openSuggestionsCount/setSuggestionStatus` → `/api/suggestions` · `addTicket/getTicket/listTickets/updateTicket/deleteTicket/addTicketComment/listTicketComments` → `/api/tickets` (+ `/comments`) · `listTeamMembers/addTeamMember/deleteTeamMember` → `/api/equipe`.
@@ -106,3 +108,5 @@ Le serveur fetch lui-même le calendrier Nextcloud (`REPORT calendar-query`, Bas
 ## Le schéma
 
 Consolidé dans [`server/schema.sql`](../server/schema.sql) — 16 tables de la maquette + tables serveur (`settings`, `audit_log`, `calendar_events` v1.6.0…), migrations historiques incluses. Une base de la maquette (export `.db`) doit s'ouvrir **telle quelle** sur le serveur.
+
+**member_no (v1.6.8)** : champ reg du formulaire MEC dont le libellé contient « membre » (ex. « Numéro de membre (Optionnel) »). Format accepté des deux côtés : `^(?:ADW[\s-]*)?\d{3,}$` (ex. `1234`, `ADW-1234`). Toute autre valeur (adresse, texte libre) est ignorée — jamais de faux match certain. Matching : n° de membre (certain) > e-mail exact (certain) > nom+prénom (candidats, jamais auto).
