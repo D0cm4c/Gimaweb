@@ -146,7 +146,7 @@ for (const p of PAGES) {
     const lien = footer && footer.querySelector('a.side-external');
     const ordre = footer && [...footer.children].indexOf(v) < [...footer.children].indexOf(lien);
     verifie('sidebar : bloc version présent avant le lien atelierduweb.be', Boolean(v && lien && ordre), v && v.textContent);
-    verifie('sidebar : « Gimaweb v1.6.8 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.8', v && v.textContent);
+    verifie('sidebar : « Gimaweb v1.6.9 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.9', v && v.textContent);
     const sn2 = w2.document.getElementById('sideSubnav');
     verifie('sidebar : sous-menu d’ancres MASQUÉ hors de Paramètres (membres.html)', Boolean(sn2 && sn2.hidden && sn2.children.length === 0));
 }
@@ -220,6 +220,19 @@ for (const p of PAGES) {
     await new Promise((r) => setTimeout(r, 600));
     const bm = wf.document.getElementById('bookingsModal');
     verifie('formations.html : modale Inscriptions du site ouverte par clic', Boolean(bm) && !bm.hidden);
+    // v1.6.9 : bouton « 🔄 Tirer les réservations du site » dans la modale 📥 (pull server-to-server)
+    const pullBtn = wf.document.getElementById('bookingsPullBtn');
+    verifie('modale 📥 : bouton « Tirer les réservations du site » présent', Boolean(pullBtn));
+    if (pullBtn) {
+        // le pull exige la session admin : on la pose dans le cookie jar partagé avant le clic
+        const coP = await fetch(`${origine}/api/auth/connexion`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'chantier' }) });
+        etatCookies.value = (coP.headers.get('set-cookie') || '').split(';')[0];
+        pullBtn.click();
+        await new Promise((r) => setTimeout(r, 900));
+        const st = wf.document.getElementById('bookingsPullStatus');
+        // m7-dom : secret non posé (503) ou mock WP sans endpoint (502) → message ⚠️ explicite
+        verifie('clic 🔄 → POST /api/bookings/sync-pull appelé (session OK), statut ⚠️ affiché (503/502)', Boolean(st) && st.textContent.includes('⚠️') && /Secret|Pull WP/.test(st.textContent), st && st.textContent);
+    }
     bm.click(); // clic sur le fond (overlay)
     await new Promise((r) => setTimeout(r, 200));
     verifie('formations.html : fermeture par clic sur le fond', bm.hidden === true);
