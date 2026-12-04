@@ -66,6 +66,10 @@
             <div class="modal" role="dialog" aria-modal="true" aria-labelledby="bookingsTitle" style="max-width:720px;">
                 <h3 id="bookingsTitle">📥 Inscriptions venant du site</h3>
                 <p class="form-hint">Les inscriptions se font uniquement sur le site (atelierduweb.be) — ici, on rattache les réservations aux fiches membres. Comparaison par <strong>n° de membre</strong>, puis <strong>email</strong>, puis <strong>nom/prénom</strong> : les rattachements certains sont automatiques (notifiés) ; les autres demandent ta validation. Les annulations côté site retirent automatiquement l'inscription locale (notifié).</p>
+                <div class="modal-actions" style="margin-bottom:.6rem;">
+                    <button type="button" class="btn btn-secondary btn-small" id="bookingsPullBtn">🔄 Tirer les réservations du site</button>
+                    <span class="form-hint" id="bookingsPullStatus" style="margin-left:.6rem;"></span>
+                </div>
                 <div id="bookingsQueue" class="checkin-results"></div>
                 <div class="modal-actions">
                     <span style="flex:1"></span>
@@ -85,7 +89,7 @@
     <script src="layout.js?v=13"></script>
     <script src="escape.js?v=1"></script>
     <script src="auth.js?v=4"></script>
-    <script src="adw-client.js?v=5"></script>
+    <script src="adw-client.js?v=6"></script>
     <script src="theme.js?v=15"></script>
     <script src="openstatus.js?v=3"></script>
     <script src="nav.js?v=2"></script>
@@ -93,7 +97,7 @@
     <script src="suggestions.js?v=2"></script>
     <script src="globalsearch.js?v=3"></script>
     <script src="booking.js?v=3"></script>
-    <script src="page-formations.js?v=45"></script>
+    <script src="page-formations.js?v=46"></script>
 <script>
         // PWA : enregistrement du service worker (silencieux si non supporté)
         if ('serviceWorker' in navigator) {

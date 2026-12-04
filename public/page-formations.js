@@ -299,6 +299,27 @@
         });
         document.getElementById('bookingsCloseBtn').addEventListener('click', function () { bookingsModal.hidden = true; });
 
+        // v1.6.9 : bouton « 🔄 Tirer les réservations du site » — pull server-to-server
+        // (le serveur appelle /wp-json/adw-mec/v1/inscriptions avec X-ADW-Secret posé dans Paramètres)
+        var pullBtn = document.getElementById('bookingsPullBtn');
+        var pullStatus = document.getElementById('bookingsPullStatus');
+        if (pullBtn) pullBtn.addEventListener('click', function () {
+            if (pullBtn.disabled) return;
+            pullBtn.disabled = true;
+            pullBtn.textContent = '⏳ Tirage…';
+            if (pullStatus) pullStatus.textContent = '';
+            window.ADWDatabase.syncPullBookings().then(function (res) {
+                if (pullStatus) pullStatus.textContent = '📥 ' + (res.recus || 0) + ' lue(s) depuis le ' + String(res.depuis || '').slice(0, 10) +
+                    ' — ' + (res.ajoutes || 0) + ' ajoutée(s), ' + (res.misAJour || 0) + ' maj, ' + (res.desinscriptions || 0) + ' désinscription(s).';
+                renderBookingsQueue();
+            }).catch(function (err) {
+                if (pullStatus) pullStatus.textContent = '⚠️ ' + (err && err.message ? err.message : 'pull impossible');
+            }).finally(function () {
+                pullBtn.disabled = false;
+                pullBtn.textContent = '🔄 Tirer les réservations du site';
+            });
+        });
+
         // Bouton « 🔄 Actualiser » : relance la synchro serveur (API MEC → base unique)
         // puis re-rend la page (v1.5.15 — le listener avait été perdu à la migration M5).
         // Même pattern que le bouton Resynchroniser de la fiche (page-formation.js).

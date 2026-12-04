@@ -204,6 +204,8 @@
             return PUT('/api/bookings/' + encodeURIComponent(bookingId) + '/traitement', corps);
         },
         traitementAutomatiqueBookings: function () { return POST('/api/bookings/traitement-automatique'); },
+        // v1.6.9 : pull de prod — le SERVEUR tire les inscriptions du site (X-ADW-Secret, server-to-server)
+        syncPullBookings: function () { return POST('/api/bookings/sync-pull'); },
 
         // ---- Calendrier Nextcloud (CalDAV, lecture seule, multi-calendriers) ----
         getCalendrierConfig: function () { return GET('/api/calendrier/config'); },
