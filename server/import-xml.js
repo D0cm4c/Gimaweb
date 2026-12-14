@@ -84,9 +84,12 @@ const champsRecord = (record) => {
     const map = {};
     // v1.6.x fix : les entités XML des VALEURS étaient gardées telles quelles
     // (decodeEntites jamais appelée) → e-mails Access en &#64; perdus/corrompus.
-    for (const enfant of record.enfants) map[decoderTag(enfant.tag)] = decodeEntites(enfant.texte);
+    for (const enfant of record.enfants) map[decoderTag(enfant.tag).toLowerCase()] = decodeEntites(enfant.texte);
     return map;
 };
+// v1.6.11 : clés en minuscules — lecture insensible à la casse des noms de champs
+// (certains exports Access changent la casse : « Adresse E mail » vs « Adresse E Mail »).
+const cle = (f, nom) => f[String(nom).toLowerCase()];
 const mapperGenre = (v) => {
     const s = normaliserEspaces(v).toLowerCase();
     if (s === 'femme' || s === 'f') return 'F';
@@ -139,24 +142,24 @@ export const parserXmlMembres = (texte) => {
     const avertissements = { non_mappe_statut: 0, email_illisible: 0, date_fin_invalide: 0 };
     for (const record of records) {
         const f = champsRecord(record);
-        const numId = parseInt(f[FIELD.numId], 10);
-        const lastName = nettoyerTexte(f[FIELD.nom]);
-        const firstName = nettoyerTexte(f[FIELD.prenom]);
+        const numId = parseInt(cle(f, FIELD.numId), 10);
+        const lastName = nettoyerTexte(cle(f, FIELD.nom));
+        const firstName = nettoyerTexte(cle(f, FIELD.prenom));
         if (!numId || (!lastName && !firstName)) continue;
 
-        const mensuel = estVrai(f[FIELD.aboMensuel]);
-        const annuel = estVrai(f[FIELD.aboAnnuel]) || estVrai(f[FIELD.aboAnnuelCPAS]);
+        const mensuel = estVrai(cle(f, FIELD.aboMensuel));
+        const annuel = estVrai(cle(f, FIELD.aboAnnuel)) || estVrai(cle(f, FIELD.aboAnnuelCPAS));
         const subscription = mensuel ? 'monthly' : (annuel ? 'yearly' : 'none');
 
-        const statutBrut = f[FIELD.statut];
+        const statutBrut = cle(f, FIELD.statut);
         const status = mapperStatut(statutBrut);
         if (!status && statutBrut) avertissements.non_mappe_statut++;
 
-        const emailBrut = nettoyerTexte(f[FIELD.email]);
+        const emailBrut = nettoyerTexte(cle(f, FIELD.email));
         const email = nettoyerEmail(emailBrut);
         if (emailBrut && !email) avertissements.email_illisible++;
 
-        const finBrut = f[FIELD.fin];
+        const finBrut = cle(f, FIELD.fin);
         const endDate = parserDate(finBrut);
         if (finBrut && !endDate) avertissements.date_fin_invalide++;
 
@@ -164,14 +167,14 @@ export const parserXmlMembres = (texte) => {
             member_no: numId,
             first_name: firstName,
             last_name: lastName,
-            address: nettoyerTexte(f[FIELD.adresse]) || null,
-            postal_code: nettoyerTexte(f[FIELD.cp]) || null,
-            age: calculerAge(f[FIELD.naissance]),
-            gender: mapperGenre(f[FIELD.sexe]),
-            phone: nettoyerTexte(f[FIELD.tel]) || null,
+            address: nettoyerTexte(cle(f, FIELD.adresse)) || null,
+            postal_code: nettoyerTexte(cle(f, FIELD.cp)) || null,
+            age: calculerAge(cle(f, FIELD.naissance)),
+            gender: mapperGenre(cle(f, FIELD.sexe)),
+            phone: nettoyerTexte(cle(f, FIELD.tel)) || null,
             email: email || null,
             social_status: status || null,
-            start_date: parserDate(f[FIELD.debut]),
+            start_date: parserDate(cle(f, FIELD.debut)),
             end_date: endDate,
             subscription
         });

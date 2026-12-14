@@ -674,3 +674,8 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **Nouveau** : `majChampsVidesDepuisXml(db, xml, { appliquer })` dans `server/import-xml.js` + outil CLI `tools/maj-emails-depuis-xml.js <db> <export.xml> [--apply]` — met à jour **uniquement les champs vides** (email/adresse/tél/CP) des membres existants, keyed by `member_no`, jamais d'écrasement, dry-run par défaut, rapport des changements.
 - Test m5d : dry-run sans écriture, apply → e-mail décodé rempli (`dupont@skynet.be`) + adresse, non-écrasement d'un e-mail existant. Suite verte, lint 0 erreur.
 - **Usage prod (SSH)** : exporter `Tbl_Membres` en XML depuis Access 2017 → copie du fichier sur le serveur (transfert SSH) → `git pull` → `node tools/maj-emails-depuis-xml.js data/gimaweb.db /tmp/membres-access.xml` (rapport) puis `--apply` → re-vérifier.
+
+## v1.6.11 — import XML : noms de champs insensibles à la casse
+
+- Certains exports Access (requête « Membres Espace Libre -- Mensuel ») écrivent le champ e-mail `Adresse_x0020_E_x0020_mail` (minuscule) : avec la correspondance sensible à la casse, ces e-mails étaient ignorés silencieusement. `champsRecord` indexe désormais les tags décodés en minuscules (`cle(f, FIELD.x)`).
+- Vérifié sur le vrai export (3,3 Mo, 3806 fiches) : **377 e-mails décodés** (400 non vides, 23 illisibles), suffixe `#mailto:…#` nettoyé. Test m5d ajouté (tag minuscule + `&#64;` + `#mailto:`).
