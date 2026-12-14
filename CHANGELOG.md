@@ -667,3 +667,10 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - Le pull (`POST /api/bookings/sync-pull`, server-to-server, `X-ADW-Secret`) n'existait qu'en API : ajout d'un bouton dans la modale « 📥 Inscriptions venant du site » (formations.html) qui lance le pull, affiche le bilan (« N lue(s) depuis le … — X ajoutée(s), Y maj, Z désinscription(s) ») ou l'erreur explicite (503 secret non posé / 502 site injoignable), puis rafraîchit la file + le badge.
 - `adw-client.js` : `syncPullBookings()` → `POST /api/bookings/sync-pull`. Cache bumps : `adw-client.js?v=6` (14 pages), `page-formations.js?v=46`.
 - Test m7-dom : bouton présent, clic → appel API + statut ⚠️ (503/502) affiché — 211/211. Suite complète verte, lint 0 erreur.
+
+## v1.6.10 — backfill des champs vides depuis un ré-export Access (e-mails perdus à l'import initial)
+
+- **Contexte** : l'export Access encode les « @ » en `&#64;` ; avec l'ancien import, ces e-mails étaient marqués `email_illisible` et stockés **NULL** (constaté en prod : 3825 membres, 0 e-mail). L'import en masse ignorant les `member_no` existants, un ré-import ne suffisait pas.
+- **Nouveau** : `majChampsVidesDepuisXml(db, xml, { appliquer })` dans `server/import-xml.js` + outil CLI `tools/maj-emails-depuis-xml.js <db> <export.xml> [--apply]` — met à jour **uniquement les champs vides** (email/adresse/tél/CP) des membres existants, keyed by `member_no`, jamais d'écrasement, dry-run par défaut, rapport des changements.
+- Test m5d : dry-run sans écriture, apply → e-mail décodé rempli (`dupont@skynet.be`) + adresse, non-écrasement d'un e-mail existant. Suite verte, lint 0 erreur.
+- **Usage prod (SSH)** : exporter `Tbl_Membres` en XML depuis Access 2017 → copie du fichier sur le serveur (transfert SSH) → `git pull` → `node tools/maj-emails-depuis-xml.js data/gimaweb.db /tmp/membres-access.xml` (rapport) puis `--apply` → re-vérifier.
