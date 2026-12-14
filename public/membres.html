@@ -167,7 +167,7 @@
                     <div class="subscription-options" id="subscriptionOptions">
                         <div class="sub-option">
                             <input type="radio" id="subNone" name="subscription" value="none" checked>
-                            <label for="subNone">Aucun<span class="sub-price">—</span><span class="sub-per">pas d'abo</span></label>
+                            <label for="subNone">Formation/Atelier<span class="sub-price">—</span><span class="sub-per">pas d'abo</span></label>
                         </div>
                         <div class="sub-option">
                             <input type="radio" id="subMonthly" name="subscription" value="monthly">
@@ -242,7 +242,7 @@
                 <div class="subscription-options" id="renewAboSubOptions">
                     <div class="sub-option">
                         <input type="radio" id="renewSubNone" name="renewSubscription" value="none">
-                        <label for="renewSubNone">Aucun<span class="sub-price">—</span><span class="sub-per">pas d'abo</span></label>
+                        <label for="renewSubNone">Formation/Atelier<span class="sub-price">—</span><span class="sub-per">pas d'abo</span></label>
                     </div>
                     <div class="sub-option">
                         <input type="radio" id="renewSubMonthly" name="renewSubscription" value="monthly">
@@ -265,6 +265,7 @@
                 </div>
             </div>
             <div class="modal-actions">
+                <button type="button" class="btn btn-secondary" id="renewAboSaveBtn" title="Enregistrer la formule et les dates telles qu'affichées, sans lancer le renouvellement (ex. jours de fermeture ajoutés à la main)">💾 Enregistrer</button>
                 <button type="button" class="btn btn-primary" id="renewAboBtn">♻️ Renouveler l'abo</button>
                 <span style="flex:1"></span>
                 <button type="button" class="btn btn-secondary" id="renewAboCloseBtn">Fermer</button>
@@ -316,7 +317,7 @@
     <script src="notifications.js?v=7"></script>
     <script src="suggestions.js?v=2"></script>
     <script src="globalsearch.js?v=3"></script>
-    <script src="app.js?v=46"></script>
+    <script src="app.js?v=47"></script>
     <script src="shortcuts.js?v=1"></script>
 <script>
         // PWA : enregistrement du service worker (silencieux si non supporté)

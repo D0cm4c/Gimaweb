@@ -789,7 +789,7 @@
         var s = m.subscription || 'none';
         if (s === 'yearly') return '<span class="badge badge-sub-yearly">abo annuel</span>';
         if (s === 'monthly') return '<span class="badge badge-sub-monthly">abo mensuel</span>';
-        return '<span class="badge badge-sub-none">sans abo</span>';
+        return '<span class="badge badge-sub-none">Formation/Atelier</span>';
     }
 
     function afficherResultatsRenew(members) {
