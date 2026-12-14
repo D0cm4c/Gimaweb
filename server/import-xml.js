@@ -40,10 +40,11 @@ const FIELD = {
 const EMAIL_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i;
 
 // ---- Mini-parseur XML (structure plate : <racine><record><Champ>valeur</Champ>...</record></racine>) ----
-const decoderTag = (tag) => tag.replace(/_x([0-9A-Fa-f]{4})_/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+const decoderTag = (tag) => tag.replace(/_x([0-9A-Fa-f]{4})_/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
 const decodeEntites = (s) => s
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-    .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d)))
+    .replace(/&#x([0-9A-Fa-f]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
     .replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 
 const parserXml = (text) => {
@@ -81,7 +82,9 @@ const nettoyerTexte = (v) => {
 };
 const champsRecord = (record) => {
     const map = {};
-    for (const enfant of record.enfants) map[decoderTag(enfant.tag)] = enfant.texte;
+    // v1.6.x fix : les entités XML des VALEURS étaient gardées telles quelles
+    // (decodeEntites jamais appelée) → e-mails Access en &#64; perdus/corrompus.
+    for (const enfant of record.enfants) map[decoderTag(enfant.tag)] = decodeEntites(enfant.texte);
     return map;
 };
 const mapperGenre = (v) => {
