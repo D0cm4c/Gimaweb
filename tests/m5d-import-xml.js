@@ -96,6 +96,17 @@ verifie('XML invalide → 400 avec message', casse.status === 400 && /XML invali
 const pasXml = await fetchApi('/api/membres/import', avecCookie(json('POST', { xml: 'hello je ne suis pas du xml' })));
 verifie('texte non-XML → 400', pasXml.status === 400, pasXml.status);
 
+// ---- v1.6.11 : tags de champs insensibles a la casse (export "Adresse_x0020_E_x0020_mail" en minuscules) ----
+{
+    const { parserXmlMembres } = await import('../server/import-xml.js');
+    const xmlMin = `<?xml version="1.0" encoding="UTF-8"?><dataroot>
+  <Ma_Requete><Num_id>9001</Num_id><Nom>Test</Nom><Pr_x00E9_nom>Casse</Pr_x00E9_nom><Adresse_x0020_E_x0020_mail>jean&#64;example.be#mailto:jean&#64;example.be#</Adresse_x0020_E_x0020_mail></Ma_Requete>
+</dataroot>`;
+    const { membres } = parserXmlMembres(xmlMin);
+    const m9 = membres.find((m) => m.member_no === 9001);
+    verifie('tag "Adresse E mail" (minuscule) reconnu -> email decode + suffixe #mailto:# nettoye', m9 && m9.email === 'jean@example.be', m9 && m9.email);
+}
+
 // ---- v1.6.10 : maj des CHAMPS VIDES depuis un ré-export Access (e-mails perdus &#64; à l'import initial) ----
 {
     const Database = (await import('better-sqlite3')).default;
