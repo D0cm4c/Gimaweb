@@ -32,7 +32,7 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 
 ## 📦 État actuel
 
-- Version **v1.6.13** (`package.json`, servie par `GET /api/sante`) — dernière PR fusionnée : #89 (type d'abo « aucun » renommé « Formation/Atelier » + bouton « Enregistrer » dans la modale renew).
+- Version **v1.6.13** (`package.json`, servie par `GET /api/sante`) — dernières PRs fusionnées : #90 (rappel visuel « cliquer ⬇ ADW préfill » dans Gimaweb) et #89 (type d'abo « aucun » renommé « Formation/Atelier » + bouton « Enregistrer » dans la modale renew).
 - M0→M6 livrés et fusionnés ; la v1.5.x–v1.6.x a apporté les audits robustesse/sécurité/RGPD, la perf, l'API MEC native et le calendrier Nextcloud (CalDAV, lecture seule).
 - Régression verte : `npm test` (17 suites fonctionnelles en boucle locale), `npm run lint` 0 erreur.
 - Détail PR par PR, leçons et incidents : [`docs/HISTORIQUE.md`](docs/HISTORIQUE.md).
