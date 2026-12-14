@@ -577,3 +577,9 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - **Bug** : `decodeEntites` était définie mais jamais appelée ; `champsRecord` gardait le texte brut des champs. Conséquence : e-mails Access encodés `&#64;` perdus (`email_illisible`) ou corrompus, accents en `&#233;` en mojibake → matching des réservations par `LOWER(email)` cassé pour les membres importés.
 - **Fix** : `champsRecord` applique `decodeEntites(enfant.texte)` ; `fromCharCode` → `fromCodePoint` (+ entités hex `&#xHHHH;`) dans `decodeEntites`/`decoderTag`.
 - **Vérifié** : `jean&#64;example.be` → `jean@example.be`, `J&#233;r&#244;me` → `Jérôme` ; fixture m5d inchangée (1 email nettoyé du `#`, 1 `pas-un-email` toujours illisible, conforme aux assertions).
+
+## 🛠 tools/reparer-emails.cjs — réparation des e-mails déjà en base (branche vibe/fix-import-entites-xml-a67166)
+
+- Dry-run par défaut, `--apply` pour écrire. `DB_PATH` ou argument `.db`.
+- Rejoue sur `members.email` les mêmes règles que l'import corrigé (PR #84) : décodage entités XML/`_xHHHH_`, coupe au `#`, validation `EMAIL_RE`.
+- Limite connue (héritée du regex d'import) : partie locale accentuée non retenue (`Jérôme@x.be` → `me@x.be`) — comportement identique à l'import, à corriger des deux côtés si besoin un jour.
