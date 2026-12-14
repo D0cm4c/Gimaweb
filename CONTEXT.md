@@ -571,3 +571,9 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - **Fix** : `booking.js` (`mecUrl` + helper `adwParams`) et `page-formation.js` (bloc liste d'attente) envoient désormais tous les champs de la fiche : `adw_date_naissance` (approchée AAAA-01-01, la fiche ne stocke que l'âge), `adw_adresse`, `adw_code_postal`, `adw_genre` (F/M/X), `adw_statut` (codes internes mappés vers les libellés MEC : travailleur→Travailleur.se, cpas→CPAS…).
 - Côté site, le plugin WP v0.6.0 (module 4) remplit par `data-field-id` (26=membre, 2=naissance, 3=adresse, 4=CP, 5=tél, 6=genre, 7=statut) puis par libellé.
 
+
+## 🐛 Fix import XML — entités des valeurs jamais décodées (branche vibe/fix-import-entites-xml-a67166)
+
+- **Bug** : `decodeEntites` était définie mais jamais appelée ; `champsRecord` gardait le texte brut des champs. Conséquence : e-mails Access encodés `&#64;` perdus (`email_illisible`) ou corrompus, accents en `&#233;` en mojibake → matching des réservations par `LOWER(email)` cassé pour les membres importés.
+- **Fix** : `champsRecord` applique `decodeEntites(enfant.texte)` ; `fromCharCode` → `fromCodePoint` (+ entités hex `&#xHHHH;`) dans `decodeEntites`/`decoderTag`.
+- **Vérifié** : `jean&#64;example.be` → `jean@example.be`, `J&#233;r&#244;me` → `Jérôme` ; fixture m5d inchangée (1 email nettoyé du `#`, 1 `pas-un-email` toujours illisible, conforme aux assertions).
