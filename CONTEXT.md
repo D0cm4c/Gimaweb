@@ -583,3 +583,10 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - Dry-run par défaut, `--apply` pour écrire. `DB_PATH` ou argument `.db`.
 - Rejoue sur `members.email` les mêmes règles que l'import corrigé (PR #84) : décodage entités XML/`_xHHHH_`, coupe au `#`, validation `EMAIL_RE`.
 - Limite connue (héritée du regex d'import) : partie locale accentuée non retenue (`Jérôme@x.be` → `me@x.be`) — comportement identique à l'import, à corriger des deux côtés si besoin un jour.
+## 🪧 Session ad0050 (2) — type d'abo « aucun » renommé « Formation/Atelier » + bouton « Enregistrer » dans la modale renew
+
+- **Demande utilisateur, 2 points** :
+  1. Dans toutes les modales concernées, le type d'abo « Aucun » s'appelle désormais **« Formation/Atelier »** (la valeur en base reste `none` — filtres, API et import XML inchangés). Touchés : radios de la modale « Modifier/Ajouter le membre » et de `#renewAboModal` (`public/membres.html`), libellé `SUB_LABELS.none` (`app.js`, `page-membre.js`) et badge « sans abo » → « Formation/Atelier » (`dashboard.js`). Même renommage dans la maquette (repo app).
+  2. Modale `#renewAboModal` : nouveau bouton **« 💾 Enregistrer »** (`renewAboSaveBtn`) qui sauve la formule + les dates **telles qu'affichées** via `modifierMembre` (PUT partiel), SANS lancer le renouvellement automatique — pour les ajustements manuels (ex. jours de fermeture ajoutés à la fin). Le bouton « ♻️ Renouveler l'abo » à double clic (aperçu `previewRenewal` puis confirmation) est conservé tel quel.
+- Bumps cache : `app.js?v=47` (membres.html), `page-membre.js?v=25` (membre.html), `dashboard.js?v=52` (index.html).
+- Test m7-dom : nouveau bloc « Enregistrer » (membre créé via API → `membres.html#renew=<id>` → dates éditées à la main → clic → vérif en base + modale fermée) ; description du test « Aucun » mise à jour.
