@@ -34,7 +34,8 @@
         '<a href="tickets.html"><span class="nav-ico" aria-hidden="true">\uD83D\uDEE0\uFE0F</span> Incidents</a>' +
         '<a href="stats.html"><span class="nav-ico" aria-hidden="true">\uD83D\uDCCA</span> Statistiques</a>' +
         '<a href="notifications.html"><span class="nav-ico" aria-hidden="true">\uD83D\uDD14</span> Notifications<span class="nav-badge" id="navNotifBadge" hidden></span></a>' +
-        '<a href="parametres.html"><span class="nav-ico" aria-hidden="true">\u2699\uFE0F</span> Paramètres</a>' +
+        '<a href="parametres.html" id="navParametres"><span class="nav-ico" aria-hidden="true">\u2699\uFE0F</span> Paramètres</a>' +
+        '<div class="side-subnav" id="sideSubnav" hidden></div>' +
         '</nav>' +
         '<div class="side-extra">' +
         '<a href="suggestions.html"><span class="nav-ico" aria-hidden="true">\uD83D\uDCA1</span> Suggestions</a>' +
@@ -76,6 +77,21 @@
             if (active) {
                 active.classList.add('active');
                 active.setAttribute('aria-current', 'page');
+            }
+            // Sous-menu contextuel : dans Paramètres, ancres vers chaque carte (section.settings-card[id])
+            var subnav = document.getElementById('sideSubnav');
+            if (subnav && page === 'parametres.html') {
+                var cards = document.querySelectorAll('.settings-card[id]');
+                if (cards.length) {
+                    Array.prototype.forEach.call(cards, function (c) {
+                        var a = document.createElement('a');
+                        a.href = '#' + c.id;
+                        var h = c.querySelector('h2');
+                        a.textContent = h ? h.textContent.trim() : c.id;
+                        subnav.appendChild(a);
+                    });
+                    subnav.hidden = false;
+                }
             }
             // Version de l'app (package.json serveur, via /api/sante) — affichée en bas de la sidebar
             fetch('/api/sante').then(function (r) { return r.json(); }).then(function (s) {

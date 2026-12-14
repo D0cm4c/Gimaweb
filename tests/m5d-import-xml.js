@@ -86,6 +86,10 @@ verifie('XML volumineux (> 8 Mo) accepté', gros.length > 8 * 1024 * 1024, gros.
 const grosEssai = await fetchApi('/api/membres/import', avecCookie(json('POST', { xml: gros, essai: true })));
 verifie('essai sur gros XML : 50 fiches analysées, pas de 413', grosEssai.status === 200 && grosEssai.body.analyses === 50, { status: grosEssai.status, body: grosEssai.body });
 
+// issue #20 (fermeture) : hors route d'import, > 2 Mo → 413 avec message FR explicite (pas « request entity too large »)
+const tropGros = await fetchApi('/api/membres', avecCookie(json('POST', { first_name: 'X', last_name: 'Y', pad: 'x'.repeat(3 * 1024 * 1024) })));
+verifie('hors import : > 2 Mo → 413 message FR « trop volumineux »', tropGros.status === 413 && /trop volumineux/i.test((tropGros.body && tropGros.body.erreur) || ''), { status: tropGros.status, body: tropGros.body });
+
 // ---- XML cassé → 400 ----
 const casse = await fetchApi('/api/membres/import', avecCookie(json('POST', { xml: '<dataroot><pas_fermé>' })));
 verifie('XML invalide → 400 avec message', casse.status === 400 && /XML invalide/.test(casse.body.erreur || ''), casse.body);

@@ -111,7 +111,7 @@ export function parseExcerptFields(texte) {
 async function fetchViaWpRest() {
     const events = [];
     const page = async (no) => {
-        const url = `${WP_BASE}/mec-events?per_page=100&page=${no}&_fields=id,date,modified,title,link,excerpt,mec_category`;
+        const url = `${WP_BASE}/mec-events?per_page=100&page=${no}&_fields=id,date,modified,title,link,excerpt,mec_category,mec_availability`;
         const res = await fetch(url, { headers: { Accept: 'application/json' } });
         if (!res.ok) throw new Error(`wp_http_${res.status}`);
         const items = await res.json();
@@ -140,7 +140,9 @@ async function fetchViaWpRest() {
                 slot: parseSlot(fields.timeText),
                 dateText: fields.dateText,
                 timeLabel: fields.timeText,
-                categories: item.mec_category || []
+                categories: item.mec_category || [],
+                // v1.6.5 (issue #75) : champ corrigé exposé par le plugin v0.6.0 dans wp-json
+                availability: (item.mec_availability && typeof item.mec_availability === 'object') ? item.mec_availability : null
             });
         }
         if (items.length === 100) return page(no + 1);
@@ -230,6 +232,13 @@ async function enrichFromPlugin(events) {
             if (info.organizer) ev.organizer = info.organizer;
         });
     } catch { /* plugin injoignable : silencieux, comme la maquette */ }
+    // v1.6.5 (issue #75) : fallback wp-json — sans labels plugin et avec mec_availability.full,
+    // on marque « Complet » (source wp-json uniquement, jamais sur les events MEC _mec)
+    (events || []).forEach((ev) => {
+        if (!ev._mec && (!ev.labels || !ev.labels.length) && ev.availability && ev.availability.full === true) {
+            ev.labels = ['Complet'];
+        }
+    });
     return events;
 }
 

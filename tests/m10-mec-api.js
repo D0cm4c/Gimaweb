@@ -126,7 +126,8 @@ const mock = http.createServer((req, res) => {
         return res.end(JSON.stringify([
             { id: 501, date: '2027-02-01', link: 'https://atelierduweb.be/formation/initiation-api/', excerpt: { rendered: '<p>Durée : 2 Matinées Dates : Le 10 mars 2027 Horaires : De 9h30 à 12h30</p>' }, mec_category: [22, 11] },
             { id: 502, date: '2027-03-01', link: 'https://atelierduweb.be/fermeture-test/', excerpt: { rendered: '<p>Durée : 1 Jour Dates : Le 12 mars 2027 Horaires : De 9h00 à 18h00</p>' }, mec_category: [10] },
-            { id: 504, date: '2027-11-01', link: 'https://atelierduweb.be/formation/maitrise-smartphone-wp/', excerpt: { rendered: '<p>Durée : 1 Matinée Dates : Le 16 décembre Horaires : De 9h30 à 12h30</p>' }, mec_category: [22] }
+            { id: 504, date: '2027-11-01', link: 'https://atelierduweb.be/formation/maitrise-smartphone-wp/', excerpt: { rendered: '<p>Durée : 1 Matinée Dates : Le 16 décembre Horaires : De 9h30 à 12h30</p>' }, mec_category: [22] },
+            { id: 505, date: '2027-04-01', link: 'https://atelierduweb.be/formation/complete-wp/', excerpt: { rendered: '<p>Durée : 1 Matinée Dates : Le 5 mai 2027 Horaires : De 9h30 à 12h30</p>' }, mec_category: [22], mec_availability: { limit: 20, booked: 20, left: 0, full: true, unlimited: false } }
         ]));
     } else if (u.startsWith('/wp-json/wp/v2/mec_category')) {
         return res.end(JSON.stringify([{ id: 10, name: 'Fermeture' }, { id: 11, name: 'Tablettes' }, { id: 22, name: 'Ateliers' }]));
@@ -180,6 +181,10 @@ try {
     await fetchApi('/api/formations/sync', avecCookie(cookie, json('POST')));
     let f501 = (await fetchApi('/api/formations')).body.find((f) => String(f.event_id) === '501');
     verifie('sans cl\u00e9 : sync wp-json, date du 10 mars AM (parseur)', f501 && f501.start_date === '2027-03-10', f501 && f501.start_date);
+    // issue #75 : fallback mec_availability (wp-json) — event 505 full=true, sans labels plugin → « Complet »
+    const f505 = (await fetchApi('/api/formations')).body.find((x) => String(x.event_id) === '505');
+    verifie('issue #75 : mec_availability.full → label « Complet » en fallback', Boolean(f505) && (f505.labels || '').split(',').map((x) => x.trim()).includes('Complet') && f505.mec_availability && JSON.parse(f505.mec_availability).full === true, f505 && f505.labels + ' | ' + f505.mec_availability);
+    verifie('sans availability : 501 PAS marqué Complet', !(f501.labels || '').includes('Complet'), f501.labels);
     let dates501 = await fetchApi(`/api/formations/501/dates`);
     verifie('sans cl\u00e9 : 1 s\u00e9ance (le parseur ne voit qu\u2019une date)', dates501.body.length === 1 && dates501.body[0].date === '2027-03-10', dates501.body);
 

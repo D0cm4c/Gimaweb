@@ -1,13 +1,35 @@
 // Test fonctionnel M3 : notifications + réservations du site (secret, matching, miroir, validation humaine)
 import { spawn } from 'child_process';
+import http from 'http';
 import crypto from 'crypto';
 import fs from 'fs';
 
 const hash = crypto.createHash('sha256').update('chantier', 'utf8').digest('hex');
 fs.rmSync('data-tests', { recursive: true, force: true });
 
+// Mock WP : endpoint pull du plugin (issue #75) — vérifie le header X-ADW-Secret.
+// Contrat RÉEL du plugin (module-bookings.php) : enveloppe { version, count, items }
+// avec items { id, event_id, event_title, date, created, modified, name, email, count, status=post_status, member_no, fields }
+const mockWp = http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url.startsWith('/wp-json/adw-mec/v1/inscriptions')) {
+        if ((req.headers['x-adw-secret'] || '') !== 's3cr3t-adw') { res.statusCode = 401; return res.end('{}'); }
+        const items = [
+            { id: 'bk-p1', event_id: '301', event_title: 'WordPress débutant', date: '2026-11-24 10:00:00', created: '2026-11-24 08:00:00', modified: '2026-11-24 08:00:00', name: 'Pull Test', email: 'pull@test.be', count: 1, status: 'publish', member_no: null, fields: {} },
+            { id: 'bk-p2', event_id: '301', event_title: 'WordPress débutant', date: '2026-11-25 10:00:00', created: '2026-11-25 08:00:00', modified: '2026-11-25 08:00:00', name: 'Annulé Test', email: 'annule@test.be', count: 1, status: 'trash', member_no: null, fields: {} },
+            // doublon intra-page de bk-p1 (1re occurrence gagne, pas de re-écriture du statut)
+            { id: 'bk-p1', event_id: '301', event_title: 'WordPress débutant', date: '2026-11-24 10:00:00', created: '2026-11-24 08:00:00', modified: '2026-11-24 08:00:00', name: 'Pull Test', email: 'pull@test.be', count: 1, status: 'publish', member_no: null, fields: {} }
+        ];
+        return res.end(JSON.stringify({ version: '0.6.1', count: items.length, items }));
+    }
+    res.statusCode = 404; res.end('{}');
+});
+await new Promise((r) => mockWp.listen(32997, '127.0.0.1', r));
+
 const srv = spawn('node', ['server/serveur.js'], {
-    env: { ...process.env, DB_PATH: 'data-tests/gimaweb-m3-bookings.db', PORT: '32128', ADMIN_HASH_SHA256: hash, BOOKINGS_SECRET: 's3cr3t-adw' },
+    // v1.6.6 : PAS de secret en env — il est posé via l'API Paramètres (settings chiffrée)
+    env: { ...process.env, DB_PATH: 'data-tests/gimaweb-m3-bookings.db', PORT: '32128', ADMIN_HASH_SHA256: hash,
+        WP_BASE: 'http://127.0.0.1:32997/wp-json/wp/v2' },
     stdio: ['ignore', 'pipe', 'pipe']
 });
 let erreurs = '';
@@ -41,6 +63,22 @@ try {
     dbD.prepare("INSERT INTO formations (id, event_id, title, start_date) VALUES ('f-wp', '301', 'WordPress débutant', '2027-03-10')").run();
     dbD.close();
     verifie('setup : 3 membres (#1000-1002) + formation', jean.body.member_no === 1000 && paul.body.member_no === 1001 && maurice.body.member_no === 1002, jean.body);
+
+    // v1.6.6 : secret du plugin posé via Paramètres (API), chiffré en base, masqué en GET
+    const co0 = await fetch('http://127.0.0.1:32128/api/auth/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'chantier' }) });
+    const cookie0 = (co0.headers.get('set-cookie') || '').split(';')[0];
+    const avecCookie0 = (opts) => ({ ...opts, headers: { ...(opts.headers || {}), Cookie: cookie0 } });
+    const sansSecretCfg = await fetchApi('/api/bookings/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer s3cr3t-adw' }, body: JSON.stringify([{ id: 'bk-x' }]) });
+    verifie('upsert sans secret configuré → 503 (message carte Paramètres)', sansSecretCfg.status === 503 && /Secret du plugin/.test(sansSecretCfg.body.erreur || ''), sansSecretCfg.body);
+    const putSecret = await fetchApi('/api/parametres/secret-plugin', avecCookie0(json('PUT', { secret: 's3cr3t-adw' })));
+    verifie('PUT secret-plugin (admin) → enregistré, masqué', putSecret.status === 200 && putSecret.body.presente === true && putSecret.body.masquee.includes('…') && !JSON.stringify(putSecret.body).includes('s3cr3t-adw'), putSecret.body);
+    const getSecret = await fetchApi('/api/parametres/secret-plugin', avecCookie0({ method: 'GET' }));
+    verifie('GET secret-plugin → masqué, jamais en clair, source settings', getSecret.body.presente === true && getSecret.body.source === 'settings' && !JSON.stringify(getSecret.body).includes('s3cr3t-adw'), getSecret.body);
+    const Database0 = (await import('better-sqlite3')).default;
+    const dbS = new Database0('data-tests/gimaweb-m3-bookings.db');
+    const brut = dbS.prepare("SELECT value FROM settings WHERE key = 'adw_plugin_secret'").get();
+    dbS.close();
+    verifie('secret CHIFFRÉ en base (pas en clair)', brut && brut.value.startsWith('v1:'), brut && brut.value.slice(0, 12));
 
     // ---- Garde secret ----
     const sansSecret = await fetchApi('/api/bookings/upsert', json('POST', [{ id: 'bk-1' }]));
@@ -152,6 +190,41 @@ try {
     dbN.close();
     verifie('base notifications vide après purge des lues', restantes === 0, restantes);
 
+    // issue #75 : member_no formaté « ADW-1002 » (champ reg 26 du plugin) → chiffres extraits → matching member_no
+    await fetchApi('/api/bookings/upsert', avecSecret(json('POST', [
+        { id: 'bk-99', event_id: '301', member_no: 'ADW-1002', first_name: 'Maurice', last_name: 'Inconnu', email: 'personne@test.be', booked_at: '2026-11-23 10:00:00', status: 'confirmed' }
+    ])));
+    const fileApres = await fetchApi('/api/bookings/non-traites');
+    const bk9 = (fileApres.body || []).find((b) => b.id === 'bk-99');
+    verifie('member_no « ADW-1002 » → match certain method member_no (chiffres extraits)', Boolean(bk9 && bk9.match && bk9.match.certain === true && bk9.match.method === 'member_no'), bk9 && bk9.match);
+    const auto2 = await fetchApi('/api/bookings/traitement-automatique', json('POST'));
+    verifie('auto-traitement : bk-99 rattaché automatiquement', auto2.status === 200 && auto2.body.traites === 1, auto2.body);
+    // v1.6.8 : member_no en texte libre (ex. adresse) = JAMAIS un match member_no (garde regex format)
+    await fetchApi('/api/bookings/upsert', avecSecret(json('POST', [
+        { id: 'bk-98', event_id: '301', member_no: "Rue de l'ourthe, 8", first_name: 'Faux', last_name: 'Match', email: 'faux.match@test.be', booked_at: '2026-11-23 11:00:00', status: 'confirmed' }
+    ])));
+    const fileApres98 = await fetchApi('/api/bookings/non-traites');
+    const bk8 = (fileApres98.body || []).find((b) => b.id === 'bk-98');
+    verifie('member_no « Rue de l\'ourthe, 8 » → PAS de match member_no (texte libre rejeté)', Boolean(bk8 && bk8.match && bk8.match.method !== 'member_no' && bk8.match.certain === false), bk8 && bk8.match);
+
+    // issue #75 : pull de réconciliation (session admin + X-ADW-Secret côté serveur)
+    verifie('sync-pull sans session → 401', (await fetchApi('/api/bookings/sync-pull', json('POST'))).status === 401);
+    const co3 = await fetch('http://127.0.0.1:32128/api/auth/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'chantier' }) });
+    const cookie3 = (co3.headers.get('set-cookie') || '').split(';')[0];
+    const avecCookie3 = (opts) => ({ ...opts, headers: { ...(opts.headers || {}), Cookie: cookie3 } });
+    const pull1 = await fetchApi('/api/bookings/sync-pull', avecCookie3(json('POST')));
+    verifie('sync-pull admin → 200, recus 2 (doublon intra-page ignoré), ajoutes 2', pull1.status === 200 && pull1.body.recus === 2 && pull1.body.ajoutes === 2, pull1.body);
+    const pull2 = await fetchApi('/api/bookings/sync-pull', avecCookie3(json('POST')));
+    verifie('2e pull (since) → idempotent, 0 ajouté', pull2.status === 200 && pull2.body.ajoutes === 0 && pull2.body.misAJour === 2, pull2.body);
+    const qPull = await fetchApi('/api/bookings/non-traites');
+    const bp1 = (qPull.body || []).find((b) => b.id === 'bk-p1');
+    verifie('pull : item aplati (name → first/last, date → booked_at, publish → CONFIRMED)', Boolean(bp1 && bp1.first_name === 'Pull' && bp1.last_name === 'Test' && bp1.booked_at === '2026-11-24 10:00:00' && bp1.status === 'CONFIRMED'), bp1);
+    verifie('pull : booking trash → hors file (miroir)', !(qPull.body || []).some((b) => b.id === 'bk-p2'));
+    const dbP = new Database('data-tests/gimaweb-m3-bookings.db');
+    const rowP2 = dbP.prepare("SELECT status, processed_action FROM bookings_remote WHERE id = 'bk-p2'").get();
+    dbP.close();
+    verifie('pull : bk-p2 en base = CANCELED + ignored (trash → CANCELED)', rowP2 && rowP2.status === 'CANCELED' && rowP2.processed_action === 'ignored', rowP2);
+
     const nonLivree = await fetchApi('/api/inconnu');
     verifie('endpoint inconnu → 501', nonLivree.status === 501);
 } catch (e) {
@@ -159,6 +232,7 @@ try {
 }
 if (erreurs) console.log('stderr serveur :', erreurs);
 srv.kill();
+mockWp.close();
 await new Promise(r => setTimeout(r, 300));
 console.log(`\n${ok}/${tout} vérifications réussies`);
 process.exit(ok === tout ? 0 : 1);

@@ -4,31 +4,56 @@
 // Matching hiérarchique : n° de membre > email exact (LOWER) > nom+prénom (candidats — jamais auto).
 import express from 'express';
 import crypto from 'crypto';
+import { chiffrerSecret, dechiffrerSecret } from './secrets.js';
 
 const nouvelId = (p) => `${p}-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
 
 const normaliserNom = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 
-export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () => null } = {}) => {
+export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () => null, sessionValide = () => false } = {}) => {
     const api = express.Router();
 
-    // ---- Garde : endpoint appelé par le plugin WP avec un secret server-to-server ----
-    const BOOKINGS_SECRET = process.env.BOOKINGS_SECRET || '';
+    // ---- Secret du plugin WP (push entrant Bearer + pull X-ADW-Secret) ----
+    // v1.6.6 : posé dans la page Paramètres (table settings, CHIFFRÉ secrets.js, masqué),
+    // .env (BOOKINGS_SECRET / ADW_PULL_SECRET) prioritaire si rempli. Pas de LAN : le site
+    // est hébergé ailleurs, donc la synchro de prod passe par le PULL (sync-pull) ; le push
+    // entrant ne sert que si plugin et serveur sont sur le même réseau.
+    const getSetting = (k) => {
+        const r = db.prepare('SELECT value FROM settings WHERE key = ?').get(k);
+        return r ? String(r.value || '') : '';
+    };
+    const secretPluginSettings = () => {
+        let v = getSetting('adw_plugin_secret').trim();
+        if (v && !v.startsWith('v1:')) { // migration transparente valeur en clair
+            v = chiffrerSecret(v);
+            db.prepare("INSERT INTO settings (key, value) VALUES ('adw_plugin_secret', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(v);
+        }
+        return dechiffrerSecret(v);
+    };
+    const bookingsSecret = () => (process.env.BOOKINGS_SECRET || '').trim() || secretPluginSettings();
+    const pullSecret = () => (process.env.ADW_PULL_SECRET || '').trim() || secretPluginSettings();
     // audit nov. 2026 (v1.5.23) : comparaison en temps constant (sha256 des deux côtés) — plus de === sur le secret
     const secretOk = (req) => {
-        if (!BOOKINGS_SECRET) return false;
+        const secret = bookingsSecret();
+        if (!secret) return false;
         const auth = req.headers.authorization || '';
         const fourni = auth.startsWith('Bearer ') ? auth.slice(7) : (req.get('x-adw-secret') || '');
         const hFourni = crypto.createHash('sha256').update(String(fourni), 'utf8').digest();
-        const hAttendu = crypto.createHash('sha256').update(BOOKINGS_SECRET, 'utf8').digest();
+        const hAttendu = crypto.createHash('sha256').update(secret, 'utf8').digest();
         return crypto.timingSafeEqual(hFourni, hAttendu);
     };
 
     // ---- Matching hiérarchique (maquette matchBookingToMember) ----
     const matcherMembre = (booking) => {
         if (booking.member_no != null && booking.member_no !== '') {
-            const parNo = db.prepare('SELECT * FROM members WHERE member_no = ? LIMIT 2').all(Number(booking.member_no));
-            if (parNo.length === 1) return { member: parNo[0], method: 'member_no', certain: true };
+            // issue #75 : « ADW-1234 » → 1234. v1.6.8 : on n'accepte QUE le format n° de membre
+            // (≥ 3 chiffres, préfixe « ADW » optionnel) — JAMAIS de texte libre : une adresse
+            // type « Rue de l'ourthe, 8 » aurait extrait « 8 » → faux match CERTAIN sur le membre #8.
+            const mNo = String(booking.member_no).match(/^\s*(?:adw[\s-]*)?(\d{3,})\s*$/i);
+            if (mNo) {
+                const parNo = db.prepare('SELECT * FROM members WHERE member_no = ? LIMIT 2').all(Number(mNo[1]));
+                if (parNo.length === 1) return { member: parNo[0], method: 'member_no', certain: true };
+            }
         }
         if (booking.email) {
             const parEmail = db.prepare('SELECT * FROM members WHERE LOWER(email) = LOWER(?) LIMIT 2').all(booking.email);
@@ -94,21 +119,13 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
         })();
     };
 
-    // ---- Réception (plugin WP, server-to-server, secret) ----
-    api.post('/bookings/upsert', (req, res) => {
-        if (!BOOKINGS_SECRET) {
-            return res.status(503).json({ erreur: 'BOOKINGS_SECRET non configuré sur le serveur.' });
-        }
-        if (!secretOk(req)) return res.status(401).json({ erreur: 'Secret invalide.' });
-        const bookings = req.body;
-        if (!Array.isArray(bookings) || !bookings.length) {
-            return res.status(400).json({ erreur: 'bookings : [{ id, event_id, first_name, last_name, email, booked_at, status, member_no? }] requis.' });
-        }
+    // Upsert atomique d'une liste de réservations (push plugin ET pull de secours partagent ça)
+    const appliquerUpsert = (bookings) => {
         const now = new Date().toISOString();
         let ajoutes = 0, misAJour = 0;
         db.transaction(() => {
             for (const b of bookings) {
-                if (!b.id) continue;
+                if (!b || b.id == null) continue;
                 const existing = db.prepare('SELECT id FROM bookings_remote WHERE id = ?').get(String(b.id));
                 if (existing) {
                     db.prepare(
@@ -124,9 +141,121 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
                 }
             }
         })();
+        return { ajoutes, misAJour };
+    };
+
+    // ---- Secret du plugin, posé depuis la page Paramètres (chiffré, jamais renvoyé en clair) ----
+    api.get('/parametres/secret-plugin', (req, res) => {
+        if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
+        const s = secretPluginSettings();
+        res.json({
+            presente: Boolean(s),
+            masquee: s ? s.slice(0, 4) + '…' + s.slice(-4) : '',
+            source: ((process.env.BOOKINGS_SECRET || '') || (process.env.ADW_PULL_SECRET || '')) ? 'env' : (s ? 'settings' : null)
+        });
+    });
+    api.put('/parametres/secret-plugin', (req, res) => {
+        if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
+        const secret = String(req.body?.secret ?? '').trim();
+        if (secret === '') {
+            db.prepare("DELETE FROM settings WHERE key = 'adw_plugin_secret'").run();
+            notifier('info', '🔐 Secret du plugin ADW MEC API effacé — push entrant désactivé, pull à reconfigurer.', 'warning');
+            return res.json({ presente: false, masquee: '' });
+        }
+        if (secret.length < 8) return res.status(400).json({ erreur: 'Ce secret semble trop court.' });
+        db.prepare("INSERT INTO settings (key, value) VALUES ('adw_plugin_secret', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(chiffrerSecret(secret));
+        notifier('info', '🔐 Secret du plugin ADW MEC API enregistré (chiffré) — push Bearer (même réseau) + pull X-ADW-Secret (sync-pull).', 'success');
+        res.json({ presente: true, masquee: secret.slice(0, 4) + '…' + secret.slice(-4), source: 'settings' });
+    });
+
+    // ---- Réception (plugin WP, server-to-server, secret) ----
+    api.post('/bookings/upsert', (req, res) => {
+        if (!bookingsSecret()) {
+            return res.status(503).json({ erreur: 'Secret du plugin non configuré — carte « Secret du plugin ADW MEC API » (Paramètres) ou BOOKINGS_SECRET dans le .env.' });
+        }
+        if (!secretOk(req)) return res.status(401).json({ erreur: 'Secret invalide.' });
+        const bookings = req.body;
+        if (!Array.isArray(bookings) || !bookings.length) {
+            return res.status(400).json({ erreur: 'bookings : [{ id, event_id, first_name, last_name, email, booked_at, status, member_no? }] requis.' });
+        }
+        const { ajoutes, misAJour } = appliquerUpsert(bookings);
         const retraits = appliquerMiroir();
         notifier('info', `📥 ${ajoutes} réservation(s) récupérée(s) du site (${misAJour} mise(s) à jour).`, 'info', { ajoutes, misAJour });
         res.json({ ajoutes, misAJour, desinscriptions: retraits.length, retraits });
+    });
+
+    // Normalisation d'une réservation TIRÉE du site (plugin ADW MEC API) :
+    // le plugin répond une enveloppe { version, count, items: [...] } avec des items
+    // { id, event_id, event_title, date, created, modified, name, email, count, status, member_no, fields }
+    // où status = post_status WP (publish/pending/trash). On aplati au format interne
+    // { id, event_id, member_no, first_name, last_name, email, booked_at, status }.
+    // Le format push ({ first_name, last_name, booked_at, status: CONFIRMED|CANCELED }) passe tel quel.
+    const normaliserBookingPull = (b) => {
+        let firstName = String(b.first_name || '');
+        let lastName = String(b.last_name || '');
+        if (!firstName && !lastName && b.name) {
+            const parts = String(b.name).trim().split(/\s+/);
+            firstName = parts.shift() || '';
+            lastName = parts.join(' ');
+        }
+        const brut = String(b.status || '').toLowerCase();
+        const mapStatut = { publish: 'CONFIRMED', pending: 'PENDING', trash: 'CANCELED', private: 'CONFIRMED', draft: 'DRAFT' };
+        const status = mapStatut[brut] || String(b.status || '').toUpperCase() || 'CONFIRMED';
+        return {
+            id: b.id,
+            event_id: b.event_id,
+            member_no: b.member_no ?? null,
+            first_name: firstName,
+            last_name: lastName,
+            email: String(b.email || ''),
+            booked_at: String(b.booked_at || b.date || ''),
+            status,
+        };
+    };
+
+    // ---- Pull de secours (issue #75) : le serveur TIRE les inscriptions depuis le plugin WP ----
+    // GET {origine WP}/wp-json/adw-mec/v1/inscriptions?since=<dernier synced_at>&per_page=100&page=N
+    // header X-ADW-Secret = ADW_PULL_SECRET (.env, même valeur que côté WP). Garde session admin.
+    api.post('/bookings/sync-pull', async (req, res) => {
+        if (!sessionValide(req)) return res.status(401).json({ erreur: 'Session admin requise.' });
+        const secretPull = pullSecret();
+        const wpBase = process.env.WP_BASE || '';
+        if (!secretPull || !wpBase) return res.status(503).json({ erreur: 'Secret du plugin / WP_BASE non configurés — carte « Secret du plugin ADW MEC API » (Paramètres) ou ADW_PULL_SECRET / WP_BASE dans le .env.' });
+        try {
+            const origine = new URL(wpBase).origin;
+            const depuis = db.prepare('SELECT MAX(synced_at) AS m FROM bookings_remote').get();
+            const since = (depuis && depuis.m) ? depuis.m : '1970-01-01 00:00:00';
+            const recus = [];
+            const vus = new Set();
+            for (let page = 1; page <= 20; page++) {
+                const url = `${origine}/wp-json/adw-mec/v1/inscriptions?since=${encodeURIComponent(since)}&per_page=100&page=${page}`;
+                const r = await fetch(url, { headers: { Accept: 'application/json', 'X-ADW-Secret': secretPull }, signal: AbortSignal.timeout(15000) });
+                if (!r.ok) return res.status(502).json({ erreur: `Pull WP impossible (HTTP ${r.status}).` });
+                const data = await r.json();
+                // enveloppe plugin { version, count, items } (contrat réel) ou tableau brut (rétro-compat)
+                const items = Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []);
+                // v1.6.8 : dédoublonnage par id DANS la page aussi (1re occurrence gagne) —
+                // sinon un doublon dans la réponse écrasait le statut (ex. trash écrasé par publish)
+                const nouveaux = [];
+                for (const raw of items) {
+                    const b = normaliserBookingPull(raw);
+                    if (b.id == null) continue;
+                    const k = String(b.id);
+                    if (vus.has(k)) continue;
+                    vus.add(k);
+                    nouveaux.push(b);
+                }
+                recus.push(...nouveaux);
+                if (items.length < 100 || !nouveaux.length) break;
+            }
+            const { ajoutes, misAJour } = appliquerUpsert(recus);
+            const retraits = appliquerMiroir();
+            notifier('info', `🔄 Réconciliation pull : ${recus.length} réservation(s) lue(s) sur le site depuis ${since.slice(0, 10)} (${ajoutes} ajoutée(s), ${misAJour} maj).`, 'info', { recus: recus.length, ajoutes, misAJour });
+            res.json({ recus: recus.length, ajoutes, misAJour, desinscriptions: retraits.length, depuis: since });
+        } catch (e) {
+            console.error('[gimaweb] sync-pull bookings :', e && e.message ? e.message : e);
+            res.status(502).json({ erreur: 'Pull WP impossible (site injoignable ou secret refusé ?).' });
+        }
     });
 
     // ---- File de validation (écran humain) : chaque item avec son match calculé ----

@@ -1,0 +1,72 @@
+<!-- Fixture : markup RÉEL du formulaire de réservation MEC (event 11110, atelierduweb.be,
+     page https://atelierduweb.be/formation/gerez-vos-mots-de-passe-facilement-327/?method=mec-booking-modal)
+     Copié tel quel depuis le HTML live (étape 1 « Select Ticket »). Le <head> et les gros blocs
+     <style>/<script> du thème ont été tronqués : ils n'ont aucun impact sur le prefill.
+     L'étape 2 « Participants » (champs .mec-book-reg-field) est rendue en AJAX dans
+     #mec_booking11110 — elle est reconstituée dans le test (tests/demo-prefill.js). -->
+<html>
+<body class="wp-singular mec-events-template-default single single-mec-events postid-11110 logged-in admin-bar no-customize-support wp-custom-logo wp-theme-neve mec-booking-modal mec-theme-neve  nv-blog-grid nv-sidebar-full-width menu_sidebar_slide_left">
+            <div class="mec-wrap mec-events-meta-group mec-events-meta-group-booking mec-events-meta-group-booking-shortcode"><div class="mec-booking mec-booking-shortcode " id="mec_booking11110" data-skip="0">
+    <form id="mec_book_form11110" onsubmit="mec_book_form_submit(event, 11110);">
+
+                <ul class="mec-booking-progress-bar">
+            <li class="mec-booking-progress-bar-date-and-ticket mec-active"><span class="progress-index">1</span>Select Ticket</li>
+            <li class="mec-booking-progress-bar-attendee-info"><span class="progress-index">2</span>Participants</li>
+                                        <li class="mec-booking-progress-bar-payment"><span class="progress-index">3</span>Paiement</li>
+                <li class="mec-booking-progress-bar-complete"><span class="progress-index">4</span>Confirmation</li>
+                    </ul>
+
+            <h4><span class="mec-start-date-label">07-12-26</span></h4>        <input type="hidden" name="book[date]" id="mec_book_form_date11110" value="1796650200:1796661000">
+
+    <div class="mec-event-tickets-list mec-sell-all-occurrences" id="mec_book_form_tickets_container11110" data-total-booking-limit="5">
+                        <div class="mec-event-ticket mec-event-ticket5 " id="mec_event_ticket2">
+
+            <div class="mec-ticket-style-row mec-ticket-available-spots ">
+                <div class="mec-ticket-style-row-section-1">
+                    <div class="mec-ticket-icon-wrapper"><img class="mec-svg-icon" src="https://atelierduweb.be/wp-content/plugins/modern-events-calendar/assets/img/svg/form/ticket-icon.svg" alt="icône Form/ticket icon" title="icône Form/ticket icon"></div>
+                </div>
+                <div class="mec-ticket-style-row-section-2">
+                    <div class="mec-ticket-name-description-wrapper">
+                        <span class="mec-event-ticket-name">Ateliers (5€)</span>
+                                                <div class="mec-event-ticket-price">5€</div>
+                    </div>
+                </div>
+                <div class="mec-ticket-style-row-section-3">
+                                        <div class="mec-event-ticket-input-wrapper">
+                        <a href="#" class="plus"><img class="mec-svg-icon" src="https://atelierduweb.be/wp-content/plugins/modern-events-calendar/assets/img/svg/form/up-small-icon.svg" alt="icône Form/up small icon" title="icône Form/up small icon"></a>
+                        <input onkeydown="return event.keyCode !== 69" type="number" class="mec-book-ticket-limit in-num" name="book[tickets][2]" title="Décompte" placeholder="Décompte" value="1" min="0" max="5" data-maximum-purchase="" data-seats="1" onchange="mec_check_tickets_availability11110(2, this.value);" />
+                        <a href="#" class="minus dis"><img class="mec-svg-icon" src="https://atelierduweb.be/wp-content/plugins/modern-events-calendar/assets/img/svg/form/down-small-icon.svg" alt="icône Form/down small icon" title="icône Form/down small icon"></a>
+                    </div>
+                    <div class="mec-event-ticket-available">Billets disponibles: <span>5</span></div>
+                                    </div>
+            </div>
+            <p class="mec-event-ticket-description">Tarif pour les ateliers &quot;Smartphone&quot; ou les ateliers &quot;Trucs &amp; Astuces&quot;</p>
+                                    <div id="mec-ticket-message-2" class="mec-ticket-unavailable-spots info-msg mec-util-hidden">
+                <div>
+                    Le billet de <strong>"Ateliers (5€)"</strong> est épuisé. Vous pouvez essayer un autre billet ou une autre date.                </div>
+                                <input type="hidden" id="mec-ticket-message-sales-2" value="La vente des &lt;strong&gt;&quot;Ateliers (5€)&quot;&lt;/strong&gt; billets a cessé !" />
+                <input type="hidden" id="mec-ticket-message-sold-out-2" value="Le billet de &lt;strong&gt;&quot;Ateliers (5€)&quot;&lt;/strong&gt; est épuisé. Vous pouvez essayer un autre billet ou une autre date." />
+            </div>
+                    </div>
+            </div>
+
+
+    <input type="hidden" name="lang" value="fr" />
+    <input type="hidden" name="action" value="mec_book_form" />
+    <input type="hidden" name="event_id" value="11110" />
+    <input type="hidden" name="translated_event_id" value="11110" />
+    <input type="hidden" name="uniqueid" value="11110" />
+    <input type="hidden" name="step" value="1" />
+    <input type="hidden" name="do_skip" value="0" />
+    <input type="hidden" id="_wpnonce" name="_wpnonce" value="5cabe27257" /><input type="hidden" name="_wp_http_referer" value="/formation/gerez-vos-mots-de-passe-facilement-327/?method=mec-booking-modal" />
+        <span id="mec_booking_quantity_wrapper_11110">Total: <span class="mec-booking-quantity-holder">0</span></span>
+        <div class="mec-book-form-btn-wrap">
+        <button id="mec-book-form-btn-step-1" class="mec-book-form-next-button " type="submit" onclick="mec_book_form_back_btn_cache(this, 11110);">
+            Suivant <svg xmlns="http://www.w3.org/2000/svg" width="13" height="10" viewbox="0 0 13 10"><path id="next-icon" d="M92.034,76.719l-.657.675,3.832,3.857H84v.937H95.208l-3.832,3.857.657.675,4.967-5Z" transform="translate(-84.001 -76.719)" fill="#07bbe9" /></svg>        </button>
+    </div>
+</form>
+</div>
+<div id="mec_booking_message11110" class="mec-util-hidden"></div>
+</div>
+            </body>
+</html>

@@ -146,7 +146,9 @@ for (const p of PAGES) {
     const lien = footer && footer.querySelector('a.side-external');
     const ordre = footer && [...footer.children].indexOf(v) < [...footer.children].indexOf(lien);
     verifie('sidebar : bloc version présent avant le lien atelierduweb.be', Boolean(v && lien && ordre), v && v.textContent);
-    verifie('sidebar : « Gimaweb v1.6.2 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.2', v && v.textContent);
+    verifie('sidebar : « Gimaweb v1.6.9 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.9', v && v.textContent);
+    const sn2 = w2.document.getElementById('sideSubnav');
+    verifie('sidebar : sous-menu d’ancres MASQUÉ hors de Paramètres (membres.html)', Boolean(sn2 && sn2.hidden && sn2.children.length === 0));
 }
 
 // ---- 1ter) membre.html?id=… avec un VRAI membre : la fiche se rend sans erreur
@@ -218,6 +220,19 @@ for (const p of PAGES) {
     await new Promise((r) => setTimeout(r, 600));
     const bm = wf.document.getElementById('bookingsModal');
     verifie('formations.html : modale Inscriptions du site ouverte par clic', Boolean(bm) && !bm.hidden);
+    // v1.6.9 : bouton « 🔄 Tirer les réservations du site » dans la modale 📥 (pull server-to-server)
+    const pullBtn = wf.document.getElementById('bookingsPullBtn');
+    verifie('modale 📥 : bouton « Tirer les réservations du site » présent', Boolean(pullBtn));
+    if (pullBtn) {
+        // le pull exige la session admin : on la pose dans le cookie jar partagé avant le clic
+        const coP = await fetch(`${origine}/api/auth/connexion`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'chantier' }) });
+        etatCookies.value = (coP.headers.get('set-cookie') || '').split(';')[0];
+        pullBtn.click();
+        await new Promise((r) => setTimeout(r, 900));
+        const st = wf.document.getElementById('bookingsPullStatus');
+        // m7-dom : secret non posé (503) ou mock WP sans endpoint (502) → message ⚠️ explicite
+        verifie('clic 🔄 → POST /api/bookings/sync-pull appelé (session OK), statut ⚠️ affiché (503/502)', Boolean(st) && st.textContent.includes('⚠️') && /Secret|Pull WP/.test(st.textContent), st && st.textContent);
+    }
     bm.click(); // clic sur le fond (overlay)
     await new Promise((r) => setTimeout(r, 200));
     verifie('formations.html : fermeture par clic sur le fond', bm.hidden === true);
@@ -870,10 +885,20 @@ if (pass2) {
         wp3.document.getElementById('calHomeUrl') && wp3.document.getElementById('calSaveBtn') &&
         wp3.document.getElementById('calClearBtn') && wp3.document.getElementById('calDiscoverBtn') &&
         wp3.document.getElementById('calList') && wp3.document.getElementById('calStatus')));
-    const miseEnRoute = wp3.document.getElementById('calMiseEnRoute');
     const noteCarte = wp3.document.querySelector('.settings-card[aria-labelledby="calTitle"] .settings-note');
-    verifie('carte : mise en route affichée (4 étapes : identifiants, lien CalDAV, découverte, Locations→sync)', Boolean(miseEnRoute) && miseEnRoute.querySelectorAll('li').length === 4 && miseEnRoute.textContent.includes('mot de passe') && miseEnRoute.textContent.includes('Synchroniser'), miseEnRoute && miseEnRoute.textContent.slice(0, 80));
+    verifie('carte calendrier simplifiée (plus de liste d’étapes ; champs URL/user/pass + boutons présents)', !wp3.document.getElementById('calMiseEnRoute') && Boolean(wp3.document.getElementById('calHomeUrl') && wp3.document.getElementById('calUser') && wp3.document.getElementById('calPass') && wp3.document.getElementById('calSaveBtn') && wp3.document.getElementById('calDiscoverBtn')));
+    const genBtn = wp3.document.getElementById('adwSecretGenBtn');
+    verifie('carte secret plugin : bouton « 🎲 Générer » présent', Boolean(genBtn));
+    if (genBtn) {
+        genBtn.click();
+        verifie('clic « Générer » → champ rempli d’un secret hex 64 caractères', /^[0-9a-f]{64}$/.test(wp3.document.getElementById('adwPluginSecret').value), wp3.document.getElementById('adwPluginSecret').value.slice(0, 12));
+    }
     verifie('carte : la note rappelle le .env prioritaire (NEXTCLOUD_USER/NEXTCLOUD_PASS)', Boolean(noteCarte) && noteCarte.textContent.includes('NEXTCLOUD_USER') && noteCarte.textContent.includes('.env'), noteCarte && noteCarte.textContent.slice(0, 80));
+    // v1.6.x : sous-menu d'ancres dans la sidebar quand on est dans Paramètres
+    const subnav = wp3.document.getElementById('sideSubnav');
+    const liens = subnav ? [...subnav.querySelectorAll('a[href^="#"]')] : [];
+    verifie('sidebar : sous-menu visible sous « Paramètres » avec une ancre par carte (9)', Boolean(subnav && !subnav.hidden && liens.length === 9), liens.map((a) => a.getAttribute('href')).join(','));
+    verifie('chaque ancre cible une carte existante (dont #card-calendrier « Calendrier Nextcloud »)', liens.length > 0 && liens.every((a) => wp3.document.getElementById(a.getAttribute('href').slice(1))) && liens.some((a) => a.getAttribute('href') === '#card-calendrier' && a.textContent.includes('Calendrier')), liens.map((a) => a.textContent).join(' | '));
     verifie('parametres.html : aucune erreur JS', erreursP2.length === 0, erreursP2.join(' | '));
     wp3.document.getElementById('calHomeUrl').value = 'http://127.0.0.1:32993/remote.php/dav/calendars/adw/locations/';
     wp3.document.getElementById('calUser').value = 'adw';
