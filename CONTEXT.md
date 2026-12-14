@@ -583,3 +583,8 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - Dry-run par défaut, `--apply` pour écrire. `DB_PATH` ou argument `.db`.
 - Rejoue sur `members.email` les mêmes règles que l'import corrigé (PR #84) : décodage entités XML/`_xHHHH_`, coupe au `#`, validation `EMAIL_RE`.
 - Limite connue (héritée du regex d'import) : partie locale accentuée non retenue (`Jérôme@x.be` → `me@x.be`) — comportement identique à l'import, à corriger des deux côtés si besoin un jour.
+
+## 💬 Rappel préfill bookmarklet (branche vibe/rappel-prefill-a67166)
+
+- Gimaweb ne peut rien injecter dans l'onglet atelierduweb.be (same-origin) → le rappel s'affiche **dans Gimaweb** : encadré jaune en bas à droite quand un onglet de réservation s'ouvre (`window.ADWRappelPrefill(member)` dans `layout.js`, appelé après chaque `window.open` dans `booking.js` et `page-formation.js`). Bouton OK + auto-fermeture 30 s. Bumps cache : layout.js?v=14 (14 pages), booking.js?v=4, page-formation.js?v=7.
+- Si le plugin WP v0.6.1+ est installé côté site, le préfill est automatique et le favori ne sert que de secours.

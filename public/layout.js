@@ -115,5 +115,23 @@
         }
     }
 
+    // Rappel préfill (bookmarklet « ⭐ ADW préfill ») quand un onglet du site
+    // atelierduweb.be vient de s'ouvrir pour réserver un membre.
+    window.ADWRappelPrefill = function (member) {
+        var b = document.createElement('div');
+        b.id = 'adw-rappel-prefill';
+        b.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;max-width:340px;background:#fff8e1;border:1px solid #e0b400;border-radius:8px;padding:12px 14px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:14px/1.4 sans-serif;color:#333;';
+        var nom = member ? (member.first_name + ' ' + member.last_name) : 'le membre';
+        b.innerHTML = '📌 <strong>Onglet ouvert sur le site</strong> pour <strong>' + window.ADWEscape.html(nom) + '</strong>.<br>'
+            + 'Dans cet onglet, clique le favori <strong>⭐ ADW préfill</strong> de ta barre de favoris pour remplir le formulaire automatiquement.';
+        var btn = document.createElement('button');
+        btn.textContent = 'OK, compris';
+        btn.style.cssText = 'margin-top:8px;';
+        btn.onclick = function () { b.remove(); };
+        b.appendChild(btn);
+        document.body.appendChild(b);
+        setTimeout(function () { if (b.parentNode) { b.remove(); } }, 30000); // auto-fermeture 30 s
+    };
+
     mount();
 })();
