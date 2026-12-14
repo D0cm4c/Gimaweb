@@ -55,7 +55,7 @@
                     window.ADWDatabase.deleteRoom(r.id).then(render).catch(function (err) {
                         alert('Impossible de supprimer « ' + r.name + ' » : ' +
                             (err && err.message ? err.message : err) + '\n' +
-                            'Réattribue-les depuis la page Salles d’abord.');
+                            'Réattribue-les depuis la page Planning d’abord.');
                     });
                 });
 

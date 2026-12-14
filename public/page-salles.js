@@ -106,10 +106,11 @@
             var occupied = 0;
             var html = '<table class="room-planning"><thead>';
             html += '<tr><th class="room-lbl-h">Salle</th>';
-            jours.forEach(function (d) {
+            jours.forEach(function (d, di) {
                 var iso = isoLocal(d);
                 var isToday = iso === todayStr;
-                html += '<th colspan="2" class="day-h' + (isToday ? ' today' : '') + '">' +
+                // Un jour sur deux en violet : les jours se distinguent dans le bandeau
+                html += '<th colspan="2" class="day-h' + (di % 2 ? ' alt' : '') + (isToday ? ' today' : '') + '">' +
                     (isToday ? '<span class="today-dot">\u25cf</span> ' : '') +
                     d.toLocaleDateString('fr-BE', { weekday: 'short', day: 'numeric' }) + '</th>';
             });

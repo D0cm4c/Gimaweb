@@ -590,3 +590,10 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
   2. Modale `#renewAboModal` : nouveau bouton **« 💾 Enregistrer »** (`renewAboSaveBtn`) qui sauve la formule + les dates **telles qu'affichées** via `modifierMembre` (PUT partiel), SANS lancer le renouvellement automatique — pour les ajustements manuels (ex. jours de fermeture ajoutés à la fin). Le bouton « ♻️ Renouveler l'abo » à double clic (aperçu `previewRenewal` puis confirmation) est conservé tel quel.
 - Bumps cache : `app.js?v=47` (membres.html), `page-membre.js?v=25` (membre.html), `dashboard.js?v=52` (index.html).
 - Test m7-dom : nouveau bloc « Enregistrer » (membre créé via API → `membres.html#renew=<id>` → dates éditées à la main → clic → vérif en base + modale fermée) ; description du test « Aucun » mise à jour.
+
+## 🪧 Session ad0050 (3) — page « Salles » renommée « Planning » + jours en couleur alternée
+
+- **Demande utilisateur, 2 points** :
+  1. La page `salles.html` s'appelle désormais **« Planning »** (fichier/URL inchangés) : libellé nav sidebar (`layout.js`), `<title>`, topbar `data-title`, et les références textuelles « page Salles » (`settings.js`, `notifications.js`, `parametres.html`).
+  2. Grille semaine du planning : les en-têtes de jours (`th.day-h`) étaient tous sur le même bandeau rouge `--primary` — **un jour sur deux passe en violet** (`--violet`) via une classe `alt` ajoutée dans `page-salles.js` + règle CSS `.room-planning th.day-h.alt`.
+- Bumps cache : `styles.css?v=95`, `layout.js?v=14` (14 pages), `page-salles.js?v=6`, `settings.js?v=38`, `notifications.js?v=8` (12 pages, 2 pages étaient en v=3 → max+1). Même changement dans la maquette (repo app).
