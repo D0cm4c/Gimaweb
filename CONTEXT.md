@@ -564,3 +564,10 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - **Contrat acté** : pull = `GET /wp-json/adw-mec/v1/inscriptions?since=&per_page=100&page=` → `{version,count,items:[{id,event_id,event_title,date,created,modified,name,email,count,status(post_status),member_no,fields}]}` ; Gimaweb aplati (`name`→first/last, `date`→`booked_at`, `publish`→CONFIRMED, `trash`→CANCELED). `member_no` = champ reg dont le libellé contient « membre » (pas encore présent dans le formulaire MEC au 03/12/2026 → matching par **email** en attendant).
 - **Plugin** : `page`/`paged` ajouté à `/inscriptions` (sinon >100 réservations = mêmes 100 à chaque page).
 - **Règle** : pagination côté Gimaweb = `per_page=100&page=N` + dédoublonnage par `id` + break si page < 100 ou aucun nouvel id.
+
+## 🧩 Préfill MEC complet (branche vibe/prefill-complet-a67166)
+
+- **Constat** : l'URL ouverte vers le site ne contenait que `adw_name`/`adw_email`/`adw_phone`/`adw_member_no` — et seulement si la fiche les a remplis (ex. Ibrahim Adiatou : nom + n° 4269 seulement). Adresse, CP, genre, statut, date de naissance n'étaient jamais envoyés.
+- **Fix** : `booking.js` (`mecUrl` + helper `adwParams`) et `page-formation.js` (bloc liste d'attente) envoient désormais tous les champs de la fiche : `adw_date_naissance` (approchée AAAA-01-01, la fiche ne stocke que l'âge), `adw_adresse`, `adw_code_postal`, `adw_genre` (F/M/X), `adw_statut` (codes internes mappés vers les libellés MEC : travailleur→Travailleur.se, cpas→CPAS…).
+- Côté site, le plugin WP v0.6.0 (module 4) remplit par `data-field-id` (26=membre, 2=naissance, 3=adresse, 4=CP, 5=tél, 6=genre, 7=statut) puis par libellé.
+
