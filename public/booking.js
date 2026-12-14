@@ -43,16 +43,31 @@
 
         function esc(s) { return window.ADWEscape.html(s); }
 
+        // Valeurs d'affichage MEC pour le statut social (la fiche stocke des codes : travailleur, cpas, …)
+        var STATUT_MEC = { travailleur: 'Travailleur.se', cpas: 'CPAS', actiris: 'Actiris', etudiant: 'Etudiant', pensionne: 'Pensionné', mutuelle: 'Mutuelle', enfant: 'Enfant' };
+
+        // Tous les champs de la fiche membre passés au préfill du plugin WP (paramètres adw_*).
+        // La fiche ne stocke que l'âge → date de naissance approchée (AAAA-01-01).
+        function adwParams(member) {
+            var ddn = '';
+            if (member.age) { ddn = (new Date().getFullYear() - Number(member.age)) + '-01-01'; }
+            return [
+                ['adw_name', (member.first_name || '') + ' ' + (member.last_name || '')],
+                ['adw_email', member.email || ''],
+                ['adw_phone', member.phone || ''],
+                ['adw_member_no', member.member_no || ''],
+                ['adw_date_naissance', ddn],
+                ['adw_adresse', member.address || ''],
+                ['adw_code_postal', member.postal_code || ''],
+                ['adw_genre', member.gender || ''],
+                ['adw_statut', STATUT_MEC[String(member.social_status || '').toLowerCase()] || member.social_status || '']
+            ];
+        }
+
         function mecUrl(formation, member) {
             var url = formation.url + (formation.url.indexOf('?') === -1 ? '?' : '&') + 'method=mec-booking-modal';
             if (member) {
-                var params = [
-                    ['adw_name', (member.first_name || '') + ' ' + (member.last_name || '')],
-                    ['adw_email', member.email || ''],
-                    ['adw_phone', member.phone || ''],
-                    ['adw_member_no', member.member_no || '']
-                ];
-                params.forEach(function (kv) { if (kv[1]) url += '&' + kv[0] + '=' + encodeURIComponent(kv[1]); });
+                adwParams(member).forEach(function (kv) { if (kv[1]) url += '&' + kv[0] + '=' + encodeURIComponent(kv[1]); });
             }
             return url;
         }

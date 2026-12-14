@@ -362,11 +362,19 @@
                     ADWDatabase.getMembre(mid).then(function (m) {
                     if (m && wlFormation.url) {
                         var url = wlFormation.url + (wlFormation.url.indexOf('?') === -1 ? '?' : '&') + 'method=mec-booking-modal';
+                        // Mêmes paramètres adw_* que booking.js (préfill complet du formulaire MEC côté plugin WP)
+                        var STATUT_MEC = { travailleur: 'Travailleur.se', cpas: 'CPAS', actiris: 'Actiris', etudiant: 'Etudiant', pensionne: 'Pensionné', mutuelle: 'Mutuelle', enfant: 'Enfant' };
+                        var ddn = m.age ? (new Date().getFullYear() - Number(m.age)) + '-01-01' : ''; // approx. : la fiche ne stocke que l'âge
                         var params = [
                             ['adw_name', (m.first_name || '') + ' ' + (m.last_name || '')],
                             ['adw_email', m.email || ''],
                             ['adw_phone', m.phone || ''],
-                            ['adw_member_no', m.member_no || '']
+                            ['adw_member_no', m.member_no || ''],
+                            ['adw_date_naissance', ddn],
+                            ['adw_adresse', m.address || ''],
+                            ['adw_code_postal', m.postal_code || ''],
+                            ['adw_genre', m.gender || ''],
+                            ['adw_statut', STATUT_MEC[String(m.social_status || '').toLowerCase()] || m.social_status || '']
                         ];
                         params.forEach(function (kv) { if (kv[1]) url += '&' + kv[0] + '=' + encodeURIComponent(kv[1]); });
                         window.open(url, '_blank', 'noopener');

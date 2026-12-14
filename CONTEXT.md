@@ -553,3 +553,9 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - **R\u00e8gles** : (1) toute route `/api/calendrier/*` exige `sessionValide` \u2014 y compris les GET ; (2) aucun secret en clair dans `settings` : passer par `chiffrerSecret`/`dechiffrerSecret` (`server/secrets.js`, AES-256-GCM, cl\u00e9 d\u00e9riv\u00e9e de `ADMIN_HASH_SHA256`) avec migration transparente des anciennes valeurs en clair ; (3) tout fetch sortant vers un service externe part avec `signal: AbortSignal.timeout(...)`.
 - Changer le mot de passe admin = les secrets chiffr\u00e9s deviennent illisibles (s\u00fbr par d\u00e9faut) : ils sont alors trait\u00e9s comme absents, \u00e0 ressaisir dans Param\u00e8tres.
 - Reste ouvert (hors p\u00e9rim\u00e8tre de ce hotfix) : timeout sur les fetch de `mec.js` et `sauvegarde.js`. Version **1.6.2**.
+
+## 🧩 Préfill MEC complet (branche vibe/prefill-complet-a67166)
+
+- **Constat** : l'URL ouverte vers le site ne contenait que `adw_name`/`adw_email`/`adw_phone`/`adw_member_no` — et seulement si la fiche les a remplis (ex. Ibrahim Adiatou : nom + n° 4269 seulement). Adresse, CP, genre, statut, date de naissance n'étaient jamais envoyés.
+- **Fix** : `booking.js` (`mecUrl` + helper `adwParams`) et `page-formation.js` (bloc liste d'attente) envoient désormais tous les champs de la fiche : `adw_date_naissance` (approchée AAAA-01-01, la fiche ne stocke que l'âge), `adw_adresse`, `adw_code_postal`, `adw_genre` (F/M/X), `adw_statut` (codes internes mappés vers les libellés MEC : travailleur→Travailleur.se, cpas→CPAS…).
+- Côté site, le plugin WP v0.6.0 (module 4) remplit par `data-field-id` (26=membre, 2=naissance, 3=adresse, 4=CP, 5=tél, 6=genre, 7=statut) puis par libellé.
