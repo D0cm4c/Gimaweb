@@ -141,6 +141,25 @@
             <p class="form-hint" id="adwSecretStatus" style="margin-top:0.7rem;margin-bottom:0;"></p>
         </section>
 
+        <section class="settings-card" id="card-prefill" aria-labelledby="prefillTitle">
+            <div class="settings-head">
+                <span class="settings-ico orange" aria-hidden="true">⭐</span>
+                <div>
+                    <h2 id="prefillTitle">Bookmarklet « ⭐ ADW préfill »</h2>
+                    <p>Pré-remplissage du formulaire de réservation sur atelierduweb.be</p>
+                </div>
+            </div>
+            <p class="settings-note">Installe le favori <strong>⭐ ADW préfill</strong> dans ton navigateur : <strong>glisse le lien ci-dessous dans ta barre de favoris</strong> (méthode la plus sûre), ou copie l'URL complète et crée le favori à la main. Ensuite, quand Gimaweb ouvre un onglet de réservation, clique le favori pour remplir le formulaire automatiquement. Secours si le plugin WP n'est pas installé côté site.</p>
+            <div class="settings-foot" style="flex-wrap:wrap;align-items:center;">
+                <a id="adwPrefillDrag" href="#" style="font-size:1.3em;text-decoration:none;">⭐ ADW préfill</a>
+                <div class="form-group" style="flex:1;min-width:240px;">
+                    <input type="text" id="adwPrefillUrl" readonly autocomplete="off" aria-label="URL du bookmarklet ADW préfill">
+                </div>
+                <button type="button" class="btn btn-secondary" id="adwPrefillCopyBtn">📋 Copier l'URL</button>
+            </div>
+            <p class="form-hint" id="adwPrefillStatus" style="margin-top:0.7rem;margin-bottom:0;"></p>
+        </section>
+
         <section class="settings-card" id="card-calendrier" aria-labelledby="calTitle">
             <div class="settings-head">
                 <span class="settings-ico green" aria-hidden="true">📅</span>
@@ -219,7 +238,7 @@
         <p>© 2024 Atelier du Web — Espace Public Numérique de Saint-Gilles — <a href="https://atelierduweb.be">atelierduweb.be</a></p>
     </footer>
 
-    <script src="layout.js?v=14"></script>
+    <script src="layout.js?v=15"></script>
     <script src="escape.js?v=1"></script>
     <script src="auth.js?v=4"></script>
     <script src="adw-client.js?v=6"></script>
@@ -230,7 +249,8 @@
     <script src="openstatus.js?v=3"></script>
     <script src="nav.js?v=2"></script>
     <script src="page-parametres.js?v=1"></script>
-    <script src="settings.js?v=37"></script>
+    <script src="bookmarklet-prefill.js?v=1"></script>
+    <script src="settings.js?v=38"></script>
 <script>
         // PWA : enregistrement du service worker (silencieux si non supporté)
         if ('serviceWorker' in navigator) {

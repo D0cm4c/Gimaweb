@@ -542,5 +542,30 @@
     if (document.readyState !== 'loading') initAuthCard();
     else document.addEventListener('DOMContentLoaded', initAuthCard);
 
+    // Carte « Bookmarklet ⭐ ADW préfill » : lien à glisser + URL copiable
+    function initPrefillCard() {
+        var url = window.ADW_BOOKMARKLET_URL || '';
+        var drag = document.getElementById('adwPrefillDrag');
+        var input = document.getElementById('adwPrefillUrl');
+        var copyBtn = document.getElementById('adwPrefillCopyBtn');
+        var status = document.getElementById('adwPrefillStatus');
+        if (!url || !drag || !input || !copyBtn) { return; }
+        drag.href = url;
+        input.value = url;
+        copyBtn.addEventListener('click', function () {
+            input.focus();
+            input.select();
+            var done = function () { if (status) { status.textContent = '✓ URL copiée — crée un favori avec cette URL, ou glisse le lien ⭐ dans la barre de favoris.'; } };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(url).then(done, function () { document.execCommand('copy'); done(); });
+            } else {
+                document.execCommand('copy');
+                done();
+            }
+        });
+    }
+    if (document.readyState !== 'loading') initPrefillCard();
+    else document.addEventListener('DOMContentLoaded', initPrefillCard);
+
     window.ADWSettings = {};
 })();

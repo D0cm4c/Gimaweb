@@ -596,3 +596,9 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - Gimaweb ne peut rien injecter dans l'onglet atelierduweb.be (same-origin) → le rappel s'affiche **dans Gimaweb** : encadré jaune en bas à droite quand un onglet de réservation s'ouvre (`window.ADWRappelPrefill(member)` dans `layout.js`, appelé après chaque `window.open` dans `booking.js` et `page-formation.js`). Bouton OK + auto-fermeture 30 s. Bumps cache : layout.js?v=14 (14 pages), booking.js?v=4, page-formation.js?v=7.
 - Si le plugin WP v0.6.1+ est installé côté site, le préfill est automatique et le favori ne sert que de secours.
 
+
+## ⭐ Carte « Bookmarklet ADW préfill » dans Paramètres (branche vibe/rappel-prefill-a67166)
+
+- `parametres.html` : nouvelle carte `#card-prefill` (après la carte plugin) — lien ⭐ à **glisser dans la barre de favoris** + champ URL readonly + bouton « Copier l'URL ». Le code du bookmarklet vit dans `public/bookmarklet-prefill.js` (`window.ADW_BOOKMARKLET_URL`, v1.4, source = plugin WP v0.6.1 module préfill) → un seul endroit à mettre à jour.
+- `settings.js` : `initPrefillCard()` (href du lien, valeur du champ, copie presse-papiers avec repli execCommand). `settings.js?v=38`, `bookmarklet-prefill.js?v=1`.
+- Le rappel (`ADWRappelPrefill` dans `layout.js`) contient maintenant un lien « Installer le favori ⭐ (Paramètres) » → `parametres.html#card-prefill`. `layout.js?v=15` (14 pages).
