@@ -679,3 +679,9 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 
 - Certains exports Access (requête « Membres Espace Libre -- Mensuel ») écrivent le champ e-mail `Adresse_x0020_E_x0020_mail` (minuscule) : avec la correspondance sensible à la casse, ces e-mails étaient ignorés silencieusement. `champsRecord` indexe désormais les tags décodés en minuscules (`cle(f, FIELD.x)`).
 - Vérifié sur le vrai export (3,3 Mo, 3806 fiches) : **377 e-mails décodés** (400 non vides, 23 illisibles), suffixe `#mailto:…#` nettoyé. Test m5d ajouté (tag minuscule + `&#64;` + `#mailto:`).
+
+## v1.6.12 — formations : priorité aux vraies dates MEC (`mec_dates`) sur le texte de l'extrait
+
+- **Problème constaté en prod** : Gimaweb lisait les dates uniquement dans le texte de l'extrait wp-json. Résultat sur la liste live (76 événements) : 20 sans date parsable (texte sans « Dates : », libellés de jours dans la liste…) + 26 passées hors top-20 → **46 formations invisibles**, dont « Je débute en informatique » (texte « …25 janvier » sans année → parseur met l'année courante 2026 → passée).
+- **Fix** : le plugin expose un champ REST `mec_dates` sur `mec-events` (occurrences réelles : `mec_start_date` + `mec_in_days` + répétition daily/weekly déroulée, plafond 200) ; `server/mec.js` le demande dans `_fields` et le prend **en priorité**, l'extrait reste le secours.
+- Test m10 : event 504 avec extrait inparsable (« Les jeudi 14 et vendredi 15 janvier 2027 ») + `mec_dates` → présent avec `start_date 2027-01-14` ✅ (33/33).
