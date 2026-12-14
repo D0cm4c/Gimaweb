@@ -29,7 +29,7 @@
         '<a href="index.html"><span class="nav-ico" aria-hidden="true">\uD83D\uDCCA</span> Tableau de bord</a>' +
         '<a href="membres.html"><span class="nav-ico" aria-hidden="true">\uD83D\uDC65</span> Membres</a>' +
         '<a href="formations.html"><span class="nav-ico" aria-hidden="true">\uD83C\uDF93</span> Formations</a>' +
-        '<a href="salles.html"><span class="nav-ico" aria-hidden="true">\uD83D\uDCC5</span> Salles</a>' +
+        '<a href="salles.html"><span class="nav-ico" aria-hidden="true">\uD83D\uDCC5</span> Planning</a>' +
         '<a href="locations.html"><span class="nav-ico" aria-hidden="true">\uD83D\uDD11</span> Locations</a>' +
         '<a href="tickets.html"><span class="nav-ico" aria-hidden="true">\uD83D\uDEE0\uFE0F</span> Incidents</a>' +
         '<a href="stats.html"><span class="nav-ico" aria-hidden="true">\uD83D\uDCCA</span> Statistiques</a>' +
