@@ -179,6 +179,39 @@ export const parserXmlMembres = (texte) => {
     return { membres, avertissements };
 };
 
+// ---- Mise à jour des CHAMPS VIDES depuis un ré-export Access (v1.6.10) ----
+// Contexte : à l'import initial (avant le fix PR #84), les e-mails encodés &#64;
+// par l'export Access étaient marqués email_illisible et stockés NULL. L'import
+// en masse ignore les member_no existants (doublons) : ce mode sert à RÉCUPÉRER
+// e-mail/adresse/tél/CP des membres existants. Règle d'or : JAMAIS d'écrasement
+// d'un champ déjà rempli. { appliquer: false } = dry-run (rapport seul).
+export const majChampsVidesDepuisXml = (db, texte, { appliquer = true } = {}) => {
+    const { membres, avertissements } = parserXmlMembres(texte);
+    const lecture = db.prepare('SELECT id, email, address, phone, postal_code FROM members WHERE member_no = ?');
+    const ecriture = db.prepare('UPDATE members SET email = ?, address = ?, phone = ?, postal_code = ? WHERE id = ?');
+    const changements = [];
+    let maj = 0;
+    const travail = () => {
+        for (const m of membres) {
+            const row = lecture.get(m.member_no);
+            if (!row) continue; // membre pas en base → ignoré (l'import en masse s'en chargera)
+            const nv = {
+                email: row.email || m.email || null,
+                address: row.address || m.address || null,
+                phone: row.phone || m.phone || null,
+                postal_code: row.postal_code || m.postal_code || null,
+            };
+            const aChange = nv.email !== row.email || nv.address !== row.address || nv.phone !== row.phone || nv.postal_code !== row.postal_code;
+            if (!aChange) continue;
+            changements.push({ member_no: m.member_no, de: { email: row.email, address: row.address, phone: row.phone, postal_code: row.postal_code }, vers: nv });
+            if (appliquer) ecriture.run(nv.email, nv.address, nv.phone, nv.postal_code, row.id);
+            maj++;
+        }
+    };
+    if (appliquer) db.transaction(travail)(); else travail();
+    return { analyses: membres.length, maj, changements: changements.slice(0, 50), avertissements };
+};
+
 // ---- Import en masse : transaction, doublons member_no ignorés, notification ----
 export const importerXmlMembres = (db, texte, notifier) => {
     const { membres, avertissements } = parserXmlMembres(texte);

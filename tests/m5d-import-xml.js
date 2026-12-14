@@ -96,6 +96,25 @@ verifie('XML invalide → 400 avec message', casse.status === 400 && /XML invali
 const pasXml = await fetchApi('/api/membres/import', avecCookie(json('POST', { xml: 'hello je ne suis pas du xml' })));
 verifie('texte non-XML → 400', pasXml.status === 400, pasXml.status);
 
+// ---- v1.6.10 : maj des CHAMPS VIDES depuis un ré-export Access (e-mails perdus &#64; à l'import initial) ----
+{
+    const Database = (await import('better-sqlite3')).default;
+    const { majChampsVidesDepuisXml } = await import('../server/import-xml.js');
+    const dbM = new Database('data-tests/gimaweb-m5d-import-xml.db');
+    dbM.prepare("UPDATE members SET email = NULL, address = NULL WHERE member_no = 7777").run(); // simule l'import bugué
+    const dry = majChampsVidesDepuisXml(dbM, xml, { appliquer: false });
+    verifie('maj dry-run : 1 membre à corriger (7777), email décodé proposé', dry.maj === 1 && dry.changements[0].vers.email === 'dupont@skynet.be', dry);
+    verifie('maj dry-run : AUCUNE écriture', dbM.prepare('SELECT email FROM members WHERE member_no = 7777').get().email === null);
+    const apply = majChampsVidesDepuisXml(dbM, xml, { appliquer: true });
+    verifie('maj apply : 1 membre mis à jour', apply.maj === 1, apply.maj);
+    const row = dbM.prepare('SELECT email, address FROM members WHERE member_no = 7777').get();
+    verifie('7777 : email rempli décodé + adresse récupérée', row.email === 'dupont@skynet.be' && row.address === 'Rue Fontainas 3', row);
+    dbM.prepare("UPDATE members SET email = 'custom@x.be' WHERE member_no = 7777").run();
+    majChampsVidesDepuisXml(dbM, xml, { appliquer: true });
+    verifie('jamais d\'écrasement : email existant conservé', dbM.prepare('SELECT email FROM members WHERE member_no = 7777').get().email === 'custom@x.be');
+    dbM.close();
+}
+
 if (erreurs) console.log('stderr serveur :', erreurs);
 srv.kill();
 await new Promise((r) => setTimeout(r, 300));
