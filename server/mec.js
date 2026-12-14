@@ -107,8 +107,24 @@ export function parseExcerptFields(texte) {
     return out;
 }
 
+// v1.6.13 : filtre fenêtre (à venir + 20 dernières passées) — extrait en fonction pour
+// pouvoir l'appliquer APRÈS la fusion avec l'API MEC (les vraies dates viennent de l'API).
+function filtrerFenetre(evs) {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const aVenir = evs.filter((ev) => ev.startDate && ev.startDate >= todayStr);
+    // v1.4.8 : garder aussi les 20 dernières formations PASSÉES (le filtre
+    // « Toutes » de formations.html peut enfin montrer l'historique récent)
+    const passees = evs.filter((ev) => ev.startDate && ev.startDate < todayStr)
+        .sort((x, y) => (y.startDate < x.startDate ? -1 : y.startDate > x.startDate ? 1 : 0))
+        .slice(0, 20);
+    return aVenir.concat(passees);
+}
+
 // Source 1 : API REST publique WordPress (fetch paginé côté serveur)
-async function fetchViaWpRest() {
+// v1.6.13 : { tout: true } = liste COMPLÈTE sans filtre de date — la liste des IDs sert à
+// interroger l'API MEC (qui fournira les vraies dates) ; le filtre fenêtre est appliqué
+// après fusion dans chargerFormations.
+async function fetchViaWpRest({ tout = false } = {}) {
     const events = [];
     const page = async (no) => {
         const url = `${WP_BASE}/mec-events?per_page=100&page=${no}&_fields=id,date,modified,title,link,excerpt,mec_category,mec_availability,mec_dates`;
@@ -154,14 +170,9 @@ async function fetchViaWpRest() {
         return events;
     };
     const evs = await page(1);
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const aVenir = evs.filter((ev) => ev.startDate && ev.startDate >= todayStr);
-    // v1.4.8 : garder aussi les 20 dernières formations PASSÉES (le filtre
-    // « Toutes » de formations.html peut enfin montrer l'historique récent)
-    const passees = evs.filter((ev) => ev.startDate && ev.startDate < todayStr)
-        .sort((x, y) => (y.startDate < x.startDate ? -1 : y.startDate > x.startDate ? 1 : 0))
-        .slice(0, 20);
-    return resolveCategories(aVenir.concat(passees));
+    const liste = await resolveCategories(evs);
+    // v1.6.13 : avec tout=true, aucun filtre ici (voir l'en-tête de la fonction)
+    return tout ? liste : filtrerFenetre(liste);
 }
 
 // Résout les IDs de catégories en noms (jamais d'ID numérique en base — le leurre historique de la maquette)
@@ -221,22 +232,28 @@ async function fetchViaRss() {
     return events;
 }
 
-// Enrichissement labels/tarif/lieu/organisateur via le plugin ADW MEC API (endpoint public)
-async function enrichFromPlugin(events) {
-    try {
-        const res = await fetch(LABELS_URL, { headers: { Accept: 'application/json' } });
-        if (!res.ok) return events;
-        const data = await res.json();
-        if (!data || typeof data !== 'object') return events;
-        (events || []).forEach((ev) => {
-            const info = data[String(ev.id)];
-            if (!info || ev._mec) return; // v1.5.13 : l'API MEC est prioritaire, le plugin ne comble que le vide
-            if (info.labels?.length) ev.labels = info.labels;
-            if (info.price) ev.price = String(info.price);
-            if (info.location) ev.location = info.location;
-            if (info.organizer) ev.organizer = info.organizer;
-        });
-    } catch { /* plugin injoignable : silencieux, comme la maquette */ }
+// Enrichissement labels/tarif/lieu/organisateur via le plugin ADW MEC API (endpoint public).
+// v1.6.13 : avecPlugin=false quand l'API MEC officielle est active (labels/prix/lieu/
+// organisateur viennent déjà de l'API MEC) — le plugin n'est alors plus appelé du tout.
+async function enrichFromPlugin(events, avecPlugin = true) {
+    if (avecPlugin) {
+        try {
+            const res = await fetch(LABELS_URL, { headers: { Accept: 'application/json' } });
+            if (res.ok) {
+                const data = await res.json();
+                if (data && typeof data === 'object') {
+                    (events || []).forEach((ev) => {
+                        const info = data[String(ev.id)];
+                        if (!info || ev._mec) return; // v1.5.13 : l'API MEC est prioritaire, le plugin ne comble que le vide
+                        if (info.labels?.length) ev.labels = info.labels;
+                        if (info.price) ev.price = String(info.price);
+                        if (info.location) ev.location = info.location;
+                        if (info.organizer) ev.organizer = info.organizer;
+                    });
+                }
+            }
+        } catch { /* plugin injoignable : silencieux, comme la maquette */ }
+    }
     // v1.6.5 (issue #75) : fallback wp-json — sans labels plugin et avec mec_availability.full,
     // on marque « Complet » (source wp-json uniquement, jamais sur les events MEC _mec)
     (events || []).forEach((ev) => {
@@ -292,7 +309,8 @@ function evDepuisDataMec(id, d, dateOccurrence) {
 async function fetchViaApiMec(cle, idsConnus = []) {
     if (!cle) return null;
     const entetes = { 'mec-token': cle, Accept: 'application/json' };
-    const res = await fetch(`${MEC_API_BASE}/events`, { headers: entetes });
+    // v1.6.13 : timeout 10 s par appel — un site qui rame ne doit pas bloquer la sync
+    const res = await fetch(`${MEC_API_BASE}/events`, { headers: entetes, signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error(`mec_api_http_${res.status}`);
     const data = await res.json();
     const parId = {};
@@ -314,7 +332,7 @@ async function fetchViaApiMec(cle, idsConnus = []) {
     const horsFenetre = (idsConnus || []).map(String).filter((id) => id && !parId[id]);
     for (const id of horsFenetre) {
         try {
-            const r = await fetch(`${MEC_API_BASE}/events/${id}`, { headers: entetes });
+            const r = await fetch(`${MEC_API_BASE}/events/${id}`, { headers: entetes, signal: AbortSignal.timeout(10000) });
             if (!r.ok) continue;
             const j = await r.json();
             const d = j.data || j;
@@ -329,7 +347,7 @@ async function fetchViaApiMec(cle, idsConnus = []) {
     for (const ev of Object.values(parId)) {
         let dates = new Set();
         try {
-            const r = await fetch(`${MEC_API_BASE}/events/${ev.id}/next-occurrences`, { headers: entetes });
+            const r = await fetch(`${MEC_API_BASE}/events/${ev.id}/next-occurrences`, { headers: entetes, signal: AbortSignal.timeout(10000) });
             if (r.ok) {
                 for (const o of ((await r.json()).occurrences || [])) {
                     if (o && Number(o.past) === 1) continue;
@@ -372,9 +390,14 @@ async function fetchViaApiMec(cle, idsConnus = []) {
 export async function chargerFormations({ cleMec = '' } = {}) {
     let sourceMec = false;
     let events;
+    let viaWp = true;
     try {
-        events = await fetchViaWpRest();
+        // v1.6.13 : avec une clé MEC, on récupère la liste COMPLÈTE des événements
+        // (tout=true) — c'est l'API MEC qui dira quelles formations ont encore des
+        // occurrences à venir (next-occurrences), pas le parseur du texte de l'extrait.
+        events = await fetchViaWpRest({ tout: Boolean(cleMec) });
     } catch {
+        viaWp = false;
         events = await fetchViaRss();
     }
     if (cleMec && events.length) {
@@ -421,7 +444,13 @@ export async function chargerFormations({ cleMec = '' } = {}) {
             }
         }
     }
-    const resultat = await enrichFromPlugin(events);
+    // v1.6.13 : le filtre fenêtre (à venir + 20 dernières passées) s'applique APRÈS la
+    // fusion avec l'API MEC — avant, un extrait sans année (« 25 janvier » → année
+    // courante 2026) faisait jeter la formation AVANT que l'API MEC ne révèle ses vraies
+    // occurrences (ex. event 11170 « Je débute en informatique » : 2027-01-05…25).
+    // Sans clé MEC, le filtre a déjà été appliqué dans fetchViaWpRest (tout=false).
+    if (viaWp && cleMec) events = filtrerFenetre(events);
+    const resultat = await enrichFromPlugin(events, !sourceMec);
     resultat.sourceMec = sourceMec;
     return resultat;
 }
