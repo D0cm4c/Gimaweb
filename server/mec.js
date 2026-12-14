@@ -111,7 +111,7 @@ export function parseExcerptFields(texte) {
 async function fetchViaWpRest() {
     const events = [];
     const page = async (no) => {
-        const url = `${WP_BASE}/mec-events?per_page=100&page=${no}&_fields=id,date,modified,title,link,excerpt,mec_category,mec_availability`;
+        const url = `${WP_BASE}/mec-events?per_page=100&page=${no}&_fields=id,date,modified,title,link,excerpt,mec_category,mec_availability,mec_dates`;
         const res = await fetch(url, { headers: { Accept: 'application/json' } });
         if (!res.ok) throw new Error(`wp_http_${res.status}`);
         const items = await res.json();
@@ -120,7 +120,12 @@ async function fetchViaWpRest() {
             if (!item.link || item.link.includes('__trashed')) continue;
             const excerptText = stripHtml(item.excerpt?.rendered);
             const fields = parseExcerptFields(excerptText);
-            let evDates = parseFrDates(fields.dateText);
+            // v1.6.12 : priorité aux VRAIES dates MEC exposées par le plugin (champ REST mec_dates)
+            // — le texte de l'extrait est un secours (année manquante = année courante, etc.)
+            const mecDates = Array.isArray(item.mec_dates)
+                ? [...new Set(item.mec_dates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d))))].sort()
+                : [];
+            let evDates = mecDates.length ? mecDates : parseFrDates(fields.dateText);
             if (!evDates.length && fields.startDate) evDates = [fields.startDate];
             // v1.4.9 : si le champ « Dates » n'a qu'une seule date mais que la description
             // donne la période complète (« ferme ses portes du 27 juillet au 08 août inclus »),
