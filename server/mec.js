@@ -277,6 +277,22 @@ async function enrichFromPlugin(events, avecPlugin = true) {
 //    séance est le 2026-12-16). Donc : next-occurrences PRIMAIRE, mec.days en secours
 //    filtré sur le futur, index en dernier recours.
 //  • Mauvaise clé → HTTP 500 invalid_api_token (pas 401).
+// v1.6.15 : pool de concurrence (résultats conservés dans l'ordre des tâches) — la synchro
+// API MEC fait un appel par événement (hors fenêtre + next-occurrences) : en séquentiel,
+// 76 événements ≈ 150 requêtes HTTP qui bloquaient la page > 30 s.
+async function poolConcurrence(taches, limite = 6) {
+    const resultats = new Array(taches.length);
+    let i = 0;
+    const worker = async () => {
+        while (i < taches.length) {
+            const idx = i++;
+            try { resultats[idx] = await taches[idx](); } catch { resultats[idx] = undefined; }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(limite, taches.length) }, () => worker()));
+    return resultats;
+}
+
 const premierDe = (obj) => {
     const v = Object.values(obj || {});
     return v.length ? v[0] : null;
@@ -330,24 +346,26 @@ async function fetchViaApiMec(cle, idsConnus = []) {
     // Événements hors fenêtre de l'index : récupérés UN PAR UN en direct
     // (les IDs viennent du wp-json public — pas de spam : seulement les absents de l'index)
     const horsFenetre = (idsConnus || []).map(String).filter((id) => id && !parId[id]);
-    for (const id of horsFenetre) {
+    // v1.6.15 : appels parallélisés (pool de 6) — voir poolConcurrence
+    await poolConcurrence(horsFenetre.map((id) => async () => {
         try {
-            const r = await fetch(`${MEC_API_BASE}/events/${id}`, { headers: entetes, signal: AbortSignal.timeout(10000) });
-            if (!r.ok) continue;
+            const r = await fetch(`${MEC_API_BASE}/events/${id}`, { headers: entetes, signal: AbortSignal.timeout(8000) });
+            if (!r.ok) return;
             const j = await r.json();
             const d = j.data || j;
-            if (!d || (!d.title && !d.ID)) continue;
+            if (!d || (!d.title && !d.ID)) return;
             parId[id] = evDepuisDataMec(id, d, '');
-        } catch { /* événement inaccessible : il restera servi par le canal public */ }
-    }
+        } catch { /* événement inaccessible : servi par le canal public */ }
+    }), 6);
     // Dates de chaque événement : next-occurrences PRIMAIRE (exactes) ;
     // secours mec.days FILTRÉ sur le futur (jamais les dates pourries d'origine) ;
     // dernier recours : les dates de l'index.
     const aujourdhui = new Date().toISOString().slice(0, 10);
-    for (const ev of Object.values(parId)) {
+    // v1.6.15 : next-occurrences de tous les événements en parallèle (pool de 6)
+    await poolConcurrence(Object.values(parId).map((ev) => async () => {
         let dates = new Set();
         try {
-            const r = await fetch(`${MEC_API_BASE}/events/${ev.id}/next-occurrences`, { headers: entetes, signal: AbortSignal.timeout(10000) });
+            const r = await fetch(`${MEC_API_BASE}/events/${ev.id}/next-occurrences`, { headers: entetes, signal: AbortSignal.timeout(8000) });
             if (r.ok) {
                 for (const o of ((await r.json()).occurrences || [])) {
                     if (o && Number(o.past) === 1) continue;
@@ -374,7 +392,7 @@ async function fetchViaApiMec(cle, idsConnus = []) {
             // convention existante : un créneau par formation ; allday → AM
             ev.slot = ev.allday || ev.creneaux.has('AM') ? 'AM' : 'PM';
         }
-    }
+    }), 6);
     return Object.values(parId).map((ev) => {
         const { creneaux, mecDays, allday, ...propre } = ev;
         return { ...propre, dates: [...ev.dates].sort() };
