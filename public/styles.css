@@ -2249,6 +2249,7 @@ select {
 /* ===== v1.5.10 : salles.html — grille SEMAINE (une ligne par salle, Matin|A-midi par jour) + agenda ===== */
 .room-planning th.room-lbl-h { text-align: left; font-size: 0.78rem; }
 .room-planning th.day-h { font-size: 0.8rem; text-align: center; }
+.room-planning th.day-h.alt { background: var(--violet); } /* un jour sur deux */
 .room-planning th.day-h.today { color: var(--accent, #9f0c45); font-weight: 800; }
 .room-planning .today-dot { color: var(--accent, #9f0c45); }
 .room-planning td.room-lbl { font-weight: 700; white-space: nowrap; font-size: 0.85rem; }

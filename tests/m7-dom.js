@@ -535,8 +535,34 @@ for (const p of PAGES) {
             verifie('modale renew : « Mensuel » → fin = début + 1 mois EXACT (2027-02-05)', rEnd.value === '2027-02-05', rEnd.value);
             wra.document.getElementById('renewSubNone').click();
             await new Promise((r) => setTimeout(r, 300));
-            verifie('modale renew : « Aucun » → fin vidée', rEnd.value === '', rEnd.value);
+            verifie('modale renew : « Formation/Atelier » → fin vidée', rEnd.value === '', rEnd.value);
             verifie('membres.html#renew=<id> : aucune erreur JS', erreursRA.length === 0, erreursRA.join(' | '));
+        }
+    }
+
+    // Bouton « Enregistrer » de la modale renew : sauve formule + dates TELLES QU'AFFICHÉES (pas de renouvellement auto)
+    {
+        const coE = await fetch(`${origine}/api/auth/connexion`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'chantier' }) });
+        const ckE = (coE.headers.get('set-cookie') || '').split(';')[0];
+        const cree = await (await fetch(`${origine}/api/membres`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: ckE }, body: JSON.stringify({ first_name: 'Test', last_name: 'Enregistrer', subscription: 'monthly', start_date: '2027-01-01', end_date: '2027-02-01' }) })).json();
+        if (cree && cree.id) {
+            const { errors: erreursSave, window: wsave } = await chargerPage(`membres.html#renew=${encodeURIComponent(cree.id)}`);
+            await new Promise((r) => setTimeout(r, 900));
+            const modSave = wsave.document.getElementById('renewAboModal');
+            const btnSave = wsave.document.getElementById('renewAboSaveBtn');
+            verifie('modale renew : bouton « Enregistrer » présent et modale ouverte', Boolean(modSave) && !modSave.hidden && Boolean(btnSave));
+            if (btnSave) {
+                // dates modifiées à la main (ex. jours de fermeture ajoutés à la fin)
+                wsave.document.getElementById('renewAboStart').value = '2027-03-01';
+                wsave.document.getElementById('renewAboEnd').value = '2027-04-15';
+                btnSave.click();
+                await new Promise((r) => setTimeout(r, 800));
+                const apresSave = await (await fetch(`${origine}/api/membres/${encodeURIComponent(cree.id)}`)).json();
+                verifie('modale renew : « Enregistrer » sauve les dates affichées telles quelles (sans recalcul auto) + modale fermée',
+                    Boolean(apresSave) && apresSave.start_date === '2027-03-01' && apresSave.end_date === '2027-04-15' && apresSave.subscription === 'monthly' && modSave.hidden === true,
+                    apresSave && (apresSave.subscription + ' | ' + apresSave.start_date + ' / ' + apresSave.end_date));
+                verifie('modale renew : aucune erreur JS (bloc Enregistrer)', erreursSave.length === 0, erreursSave.join(' | '));
+            }
         }
     }
 

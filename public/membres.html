@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://atelierduweb.be; frame-ancestors 'none'; base-uri 'self'; form-action 'self'">
     <title>Membres — Atelier du Web</title>
-    <link rel="stylesheet" href="styles.css?v=94">
+    <link rel="stylesheet" href="styles.css?v=95">
     <link rel="icon" href="assets/icons/favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
     <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
@@ -167,7 +167,7 @@
                     <div class="subscription-options" id="subscriptionOptions">
                         <div class="sub-option">
                             <input type="radio" id="subNone" name="subscription" value="none" checked>
-                            <label for="subNone">Aucun<span class="sub-price">—</span><span class="sub-per">pas d'abo</span></label>
+                            <label for="subNone">Formation/Atelier<span class="sub-price">—</span><span class="sub-per">pas d'abo</span></label>
                         </div>
                         <div class="sub-option">
                             <input type="radio" id="subMonthly" name="subscription" value="monthly">
@@ -242,7 +242,7 @@
                 <div class="subscription-options" id="renewAboSubOptions">
                     <div class="sub-option">
                         <input type="radio" id="renewSubNone" name="renewSubscription" value="none">
-                        <label for="renewSubNone">Aucun<span class="sub-price">—</span><span class="sub-per">pas d'abo</span></label>
+                        <label for="renewSubNone">Formation/Atelier<span class="sub-price">—</span><span class="sub-per">pas d'abo</span></label>
                     </div>
                     <div class="sub-option">
                         <input type="radio" id="renewSubMonthly" name="renewSubscription" value="monthly">
@@ -265,6 +265,7 @@
                 </div>
             </div>
             <div class="modal-actions">
+                <button type="button" class="btn btn-secondary" id="renewAboSaveBtn" title="Enregistrer la formule et les dates telles qu'affichées, sans lancer le renouvellement (ex. jours de fermeture ajoutés à la main)">💾 Enregistrer</button>
                 <button type="button" class="btn btn-primary" id="renewAboBtn">♻️ Renouveler l'abo</button>
                 <span style="flex:1"></span>
                 <button type="button" class="btn btn-secondary" id="renewAboCloseBtn">Fermer</button>
@@ -305,7 +306,7 @@
         </div>
     </div>
 
-    <script src="layout.js?v=13"></script>
+    <script src="layout.js?v=14"></script>
     <script src="escape.js?v=1"></script>
     <script src="auth.js?v=4"></script>
     <script src="adw-client.js?v=7"></script>
@@ -313,10 +314,10 @@
     <script src="theme.js?v=15"></script>
     <script src="openstatus.js?v=3"></script>
     <script src="nav.js?v=2"></script>
-    <script src="notifications.js?v=7"></script>
+    <script src="notifications.js?v=8"></script>
     <script src="suggestions.js?v=2"></script>
     <script src="globalsearch.js?v=3"></script>
-    <script src="app.js?v=46"></script>
+    <script src="app.js?v=47"></script>
     <script src="shortcuts.js?v=1"></script>
 <script>
         // PWA : enregistrement du service worker (silencieux si non supporté)

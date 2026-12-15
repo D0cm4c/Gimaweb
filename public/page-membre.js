@@ -25,7 +25,7 @@
             etudiant: 'Étudiant.e', enfant: 'Enfant'
         };
         var SUB_LABELS = {
-            none: { label: 'Aucun abo', badge: 'badge-sub-none' },
+            none: { label: 'Formation/Atelier', badge: 'badge-sub-none' },
             monthly: { label: 'Abo mensuel · 3 €', badge: 'badge-sub-monthly' },
             yearly: { label: 'Abo annuel · 30 €', badge: 'badge-sub-yearly' }
         };

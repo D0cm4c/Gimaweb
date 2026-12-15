@@ -77,6 +77,7 @@
             modal.hidden = true;
             if (!f || !f.url) return;
             window.open(mecUrl(f, member), '_blank', 'noopener');
+            if (window.ADWRappelPrefill) { window.ADWRappelPrefill(member); }
             if (window.ADWNotifications) {
                 window.ADWNotifications.push('info',
                     member

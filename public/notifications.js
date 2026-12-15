@@ -152,7 +152,7 @@
             attributable.forEach(function (f) {
                 if (already[f.event_id]) return; // déjà signalée, pas résolue : pas de spam
                 window.ADWNotifications.push('room_needed',
-                    '🏷 « ' + (f.title || 'Formation') + ' » n\u2019a pas de salle attribuée — planifie-la depuis la page Salles.',
+                    '🏷 « ' + (f.title || 'Formation') + ' » n\u2019a pas de salle attribuée — planifie-la depuis la page Planning.',
                     'warning', { event_id: f.event_id });
             });
             });

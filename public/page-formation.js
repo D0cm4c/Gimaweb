@@ -378,6 +378,7 @@
                         ];
                         params.forEach(function (kv) { if (kv[1]) url += '&' + kv[0] + '=' + encodeURIComponent(kv[1]); });
                         window.open(url, '_blank', 'noopener');
+                        if (window.ADWRappelPrefill) { window.ADWRappelPrefill(m); }
                         if (window.ADWNotifications) {
                             window.ADWNotifications.push('info', '✉️ Formulaire d\u2019inscription ouvert sur le site pour ' + m.first_name + ' ' + m.last_name + ' — ' + wlFormation.title + '.', 'success');
                         }
