@@ -764,3 +764,13 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **Nouveau** : chaque date du CSV est comparée à la date du jour. Non résolue + **date passée** = vieille réservation d'un événement sorti de la fenêtre Gimaweb → classée `passee` dans `nonResolus`, comptée à part (`nonResolusPassees`), et **auto-ignorée** (`ignored_passe`, notif ℹ️ info) : plus dans la file de revue. Non résolue + **date future** = vraie anomalie → reste dans la file (processed=0) pour revue humaine.
 - La modale 📥 distingue « ⚠️ non résolu(s) à revue » (dates futures) et « ℹ️ résa(s) passée(s) — events hors fenêtre » ; le statut final compte les deux séparément. `page-formations.js?v=52`.
 - Test m13 : **79/79** (date passée → passee + ignored_passe ; date future → reste en revue). Suite m0…m14 verte, lint 0 erreur.
+
+## v1.6.22 — import CSV : JAMAIS de vidage d'inscription au ré-import + correspondance mois/jour (extraits sans année)
+
+- **Bug prod** (« plus personne d'inscrit nulle part ») : sans clé MEC, les extraits d'événements sans année donnent des `start_date` en 2026 → la correspondance exacte échoue → résolution nulle → le code v1.6.20 **vidait l'event_id et détachait l'inscription** de toutes les résas concernées.
+- **Fix** :
+  - Au ré-import, un `event_id` déjà résolu est **toujours conservé** quand la date ne re-matche rien (plus de détachement auto). Seul un event_id qui change VRAIMENT (correspondance exacte trouvée sur une autre formation) déplace l'inscription.
+  - `resoudreEventId` : nouvelle correspondance **mois/jour** sur `start_date` des formations sans `formation_dates` (rattrape « Le lundi 5 janvier » → 2026 vs CSV 2027-01-05), unique-candidat uniquement ; l'ordre reste : exact (formation_dates/start_date) → mois/jour → plage +370 j unique → null.
+  - `nonResolus` = event_id final vide uniquement (les doublons conservés n'y figurent plus).
+- Raffinement : au ré-import, non résolu + **date passée** → event_id vidé + inscription détachée (event hors fenêtre, attribution forcément fausse) ; non résolu + date future → event_id conservé.
+- Test m13 : **83/83** (ré-import sans correspondance → event_id conservé + inscription conservée ; mois/jour 2027→f8(2026) ; ambigu → null ; exacte prioritaire). Suite m0…m14 verte, lint 0 erreur.

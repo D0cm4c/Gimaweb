@@ -268,8 +268,8 @@ try {
     verifie('91006 → 11285 et m4 inscrit à f1', db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91006').event_id === '11285' && !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm4'));
     const CSV_91006B = [HEADER, ligneReg({ id: '91006', event: 'Transférer et classer vos photos !', debut: '15/06/27 9:30', commande: '12/10/26 23:34', nom: 'Anna Net', email: 'anna@test.be', membre: 'ADW-888' })].join('\r\n');
     const rapNR = importerBookingsCsv(db, CSV_91006B, { appliquer: true, notifier });
-    verifie('ré-import 91006 avec date 15/06/27 (aucune formation) → non résolu + inscription DÉTACHÉE (versNonResolus=1)', rapNR.versNonResolus === 1 && db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91006').event_id === '' && !db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm4'), { vnr: rapNR.versNonResolus, nr: rapNR.nonResolus.length });
-    verifie('l\'inscription de m1 sur f1 (91001) n\'est PAS touchée par le détachement de 91006', !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm1'));
+    verifie('v1.6.22 ré-import 91006 avec date sans correspondance → event_id CONSERVÉ (11285), JAMAIS vidé', db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91006').event_id === '11285', db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91006'));
+    verifie('... inscription de m4 sur f1 CONSERVÉE et 91006 PAS dans nonResolus (anti « plus personne d\'inscrit »)', !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm4') && !rapNR.nonResolus.some((n) => n.id === '91006'), rapNR.nonResolus);
 
     // ---- 10. v1.6.21 : non résolu + date PASSÉE = vieille résa (event hors fenêtre) → classée + auto-ignorée ----
     const CSV_P = [HEADER, ligneReg({ id: '92001', event: 'Transférer et classer vos photos !', debut: '10/10/2025 9:30', commande: '01/10/2025 8:00', nom: 'Vieux Cas', email: 'vieux@test.be', membre: '' })].join('\r\n');
@@ -279,6 +279,18 @@ try {
     verifie('... et auto-ignorée (ignored_passe, hors de la file de revue)', bP.processed === 1 && bP.processed_action === 'ignored_passe' && rapP.ignoresPassees === 1, { a: bP.processed_action, ig: rapP.ignoresPassees });
     const b8 = db.prepare('SELECT processed FROM bookings_remote WHERE id = ?').get('90008');
     verifie('date FUTURE non résolue (90008, 15/06/2027) → PAS passée, reste en file de revue (processed=0)', b8.processed === 0 && rapD.nonResolus.find((n) => n.id === '90008').passee === false, { p: b8.processed });
+
+    // ---- 11. v1.6.22 : correspondance MOIS/JOUR sur start_date (extraits « 15 juin » sans année → 2026) ----
+    db.prepare("INSERT INTO formations (id, event_id, title, start_date) VALUES ('f8','12003','Atelier Confiance','2026-06-15')").run(); // année 2026 = artefact extrait sans année, PAS de formation_dates
+    db.prepare("INSERT INTO formations (id, event_id, title, start_date) VALUES ('f9','12004','Atelier Confiance','2025-06-15')").run();
+    verifie('mois/jour : 15/06/2027 → f8 malgré start_date 2026-06-15 (plage seule l\'aurait raté en 2028)', resoudreEventId(db, { event_title: 'Atelier Confiance', colonneDate: true, date_brute: '15/06/2027 9:30', dates_occ: datesPossibles('15/06/2027 9:30') }) === '12003');
+    verifie('mois/jour hors plage et ambigu (15/06/2028, 2 candidats) → null (non résolu, jamais de repli)', resoudreEventId(db, { event_title: 'Atelier Confiance', colonneDate: true, date_brute: '15/06/2028 9:30', dates_occ: datesPossibles('15/06/2028 9:30') }) === null);
+    verifie('date exacte prioritaire sur mois/jour : 05/01/27 → 11170 (f2 a des formation_dates)', resoudreEventId(db, { event_title: 'Je débute en informatique', colonneDate: true, date_brute: '05/01/27 9:30', dates_occ: datesPossibles('05/01/27 9:30') }) === '11170');
+
+    // v1.6.22 : doublon non résolu à date PASSÉE → event_id vidé + inscription détachée (event hors fenêtre)
+    const CSV_91006C = [HEADER, ligneReg({ id: '91006', event: 'Transférer et classer vos photos !', debut: '15/06/2025 9:30', commande: '12/10/26 23:34', nom: 'Anna Net', email: 'anna@test.be', membre: 'ADW-888' })].join('\r\n');
+    const rapNR2 = importerBookingsCsv(db, CSV_91006C, { appliquer: true, notifier });
+    verifie('doublon non résolu + date PASSÉE (15/06/2025) → event_id vidé + inscription DÉTACHÉE (versNonResolus=1)', rapNR2.versNonResolus === 1 && db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91006').event_id === '' && !db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm4'), { vnr: rapNR2.versNonResolus });
 
     console.log(`\n🏁 M13 : ${ok}/${tout} tests OK`);
 } catch (e) {
