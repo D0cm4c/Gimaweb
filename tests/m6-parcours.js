@@ -112,8 +112,13 @@ const renouv = await C.renewSubscription(diallo.id);
 verifie('renewSubscription : fenêtre valide posée', Boolean(renouv.nouvelle_fin && renouv.nouveau_debut && renouv.nouvelle_fin > renouv.nouveau_debut), renouv);
 
 // ---- 11h00 : sync formations + inscriptions ----
-const formations = await C.listFormations();
-verifie('sync auto : 2 formations du site', formations.length === 2, formations.map((f) => f.event_id));
+await C.listFormations(); // v1.6.15 : 1re visite périmée → synchro en ARRIÈRE-PLAN
+let formations = [];
+for (let i = 0; i < 50 && (!formations || formations.length === 0); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    formations = await C.listFormations();
+}
+verifie('sync auto (arrière-plan) : 2 formations du site', formations.length === 2, formations.map((f) => f.event_id));
 const f201 = formations.find((f) => String(f.event_id) === '201');
 const f202 = formations.find((f) => String(f.event_id) === '202');
 const parEvent = await C.getFormationByEventId('201');
