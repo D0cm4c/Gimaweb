@@ -286,6 +286,7 @@
                         '<button type="button" class="btn btn-secondary btn-small fm-pay' + (paid === 'bancontact' ? ' is-paid' : paid === 'cash' ? ' is-muted' : '') + '" data-pay="bancontact"' + (paid === 'cash' ? ' disabled' : '') + '>💳 Bancontact</button>' +
                         '<button type="button" class="btn btn-secondary btn-small fm-pay' + (paid === 'cash' ? ' is-paid' : paid === 'bancontact' ? ' is-muted' : '') + '" data-pay="cash"' + (paid === 'bancontact' ? ' disabled' : '') + '>💵 Cash</button>' +
                         '<button type="button" class="btn btn-secondary btn-small fm-att' + (att === 'present' ? ' is-present' : att === 'canceled' ? ' is-canceled' : att === 'na' ? ' is-na' : '') + '" data-att="' + (att === 'present' ? 'canceled' : att === 'canceled' ? 'na' : 'present') + '" title="Cycler : présent → annulé → non concerné">' + (att === 'present' ? '✅ Présent' : att === 'canceled' ? '🚫 Annulé' : att === 'na' ? '⬜ Non concerné' : '❔ Présent ?') + '</button>' +
+                        '<button type="button" class="btn btn-danger btn-small fm-remove" title="Retirer l’inscrit de cette formation (la fiche membre est conservée)">✖ Retirer</button>' +
                         '</span>' +
                         '</li>';
                 });
@@ -455,6 +456,22 @@
                     }).catch(function (err) { alert('Erreur : ' + err.message); });
                     return;
                 }
+                var rmBtn = e.target.closest('.fm-remove');
+                if (rmBtn) {
+                    var li3 = rmBtn.closest('.fm-line');
+                    var memberId3 = li3 && li3.getAttribute('data-fm-mid');
+                    if (!memberId3) return;
+                    var mName = (li3.querySelector('strong') || { textContent: '' }).textContent || 'ce membre';
+                    if (!confirm('Retirer ' + mName + ' de « ' + currentFormation.title + ' » ?\n\nLa fiche membre est conservée — seule l\u2019inscription à cette formation est supprimée.')) return;
+                    ADWDatabase.unregisterMemberFromFormation(currentFormation.id, memberId3).then(function () {
+                        if (window.ADWNotifications) {
+                            window.ADWNotifications.push('info', '\u2716 ' + mName + ' retir\u00e9\u00b7e de \u00ab ' + currentFormation.title + ' \u00bb (fiche membre conserv\u00e9e).', 'warning');
+                            window.ADWNotifications.refresh();
+                        }
+                        render(currentFormation);
+                    }).catch(function (err) { alert('Erreur : ' + err.message); });
+                    return;
+                }
                 var attBtn = e.target.closest('.fm-att');
                 if (attBtn) {
                     var li2 = attBtn.closest('.fm-line');
@@ -483,8 +500,27 @@
         var previewTitle = document.getElementById('memberPreviewTitle');
         var previewBody = document.getElementById('memberPreviewBody');
         var previewFullBtn = document.getElementById('memberPreviewFullBtn');
+        var previewRemoveBtn = document.getElementById('memberPreviewRemoveBtn');
+        var previewMemberId = null;
 
         var SUB_LABELS = { none: 'Aucun abo', monthly: 'Abo mensuel · 3 €', yearly: 'Abo annuel · 30 €' };
+
+        // v1.6.17 : « ✖ Supprimer la réservation » dans la modale détails — retire l'inscrit
+        // de la formation courante (DELETE /api/formations/:id/inscrits/:memberId), fiche conservée
+        if (previewRemoveBtn) previewRemoveBtn.addEventListener('click', function () {
+            if (!currentFormation || !previewMemberId) return;
+            var nom = previewTitle.textContent || 'ce membre';
+            if (!confirm('Supprimer la réservation de ' + nom + ' pour « ' + currentFormation.title + ' » ?\n\nLa fiche membre est conservée — seule l\u2019inscription à cette formation est supprimée.')) return;
+            previewRemoveBtn.disabled = true;
+            ADWDatabase.unregisterMemberFromFormation(currentFormation.id, previewMemberId).then(function () {
+                if (window.ADWNotifications) {
+                    window.ADWNotifications.push('info', '\u2716 R\u00e9servation de ' + nom + ' supprim\u00e9e (\u00ab ' + currentFormation.title + ' \u00bb) — fiche membre conserv\u00e9e.', 'warning');
+                    window.ADWNotifications.refresh();
+                }
+                previewModal.hidden = true;
+                render(currentFormation);
+            }).catch(function (err) { alert('Erreur : ' + err.message); }).finally(function () { previewRemoveBtn.disabled = false; });
+        });
 
         function openMemberPreview(memberId) {
             ADWDatabase.getMembre(memberId).then(function (m) {
@@ -511,6 +547,13 @@
                 '<div><dt>Formations</dt><dd>' + m.formation_count + '</dd></div>' +
                 '</dl>';
             previewFullBtn.href = 'membre.html?id=' + encodeURIComponent(m.id);
+                previewMemberId = memberId;
+                // v1.6.17 : bouton « supprimer la réservation » visible seulement si le membre
+                // est bien inscrit à la formation affichée
+                var inscritIci = Boolean(currentFormation) && (fs || []).some(function (x) {
+                    return String(x.formation_id || x.id) === String(currentFormation.id);
+                });
+                if (previewRemoveBtn) previewRemoveBtn.hidden = !inscritIci;
                 previewModal.hidden = false;
                 document.getElementById('memberPreviewCloseBtn').focus();
             });

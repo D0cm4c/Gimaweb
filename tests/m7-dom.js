@@ -146,7 +146,7 @@ for (const p of PAGES) {
     const lien = footer && footer.querySelector('a.side-external');
     const ordre = footer && [...footer.children].indexOf(v) < [...footer.children].indexOf(lien);
     verifie('sidebar : bloc version présent avant le lien atelierduweb.be', Boolean(v && lien && ordre), v && v.textContent);
-    verifie('sidebar : « Gimaweb v1.6.16 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.16', v && v.textContent);
+    verifie('sidebar : « Gimaweb v1.6.17 » affiché depuis /api/sante', v && v.textContent === 'Gimaweb v1.6.17', v && v.textContent);
     const sn2 = w2.document.getElementById('sideSubnav');
     verifie('sidebar : sous-menu d’ancres MASQUÉ hors de Paramètres (membres.html)', Boolean(sn2 && sn2.hidden && sn2.children.length === 0));
 }
@@ -287,6 +287,31 @@ for (const p of PAGES) {
         const modaleB = wfo.document.querySelector('#bookingSearchInput');
         verifie('formation.html : clic Réserver → sélecteur de membre ouvert', Boolean(modaleB) && modaleB.closest('.modal-overlay') && !modaleB.closest('.modal-overlay').hidden);
     }
+}
+
+// ---- 1sexies-bis) v1.6.17 : modale « d\u00e9tails » de formation.html → bouton « \u2716 Supprimer la r\u00e9servation » ----
+{
+    const H = { 'Content-Type': 'application/json', Cookie: etatCookies.value };
+    const membre = await (await fetch(`${origine}/api/membres`, { method: 'POST', headers: H, body: JSON.stringify({ first_name: 'Test', last_name: 'Resa', subscription: 'none', start_date: '2026-12-01' }) })).json();
+    const f301 = await (await fetch(`${origine}/api/formations/301`)).json();
+    await fetch(`${origine}/api/formations/${f301.id}/inscrits`, { method: 'POST', headers: H, body: JSON.stringify({ member_id: membre.id }) });
+    let inscrits = await (await fetch(`${origine}/api/formations/${f301.id}/inscrits`)).json();
+    verifie('formation.html : 1 inscrit pos\u00e9 pour le test', Array.isArray(inscrits) && inscrits.length === 1, inscrits && inscrits.length);
+    const { window: wfo2, errors: errFo2 } = await chargerPage('formation.html?id=301');
+    await new Promise((r) => setTimeout(r, 1500));
+    const ligne = wfo2.document.querySelector('.fm-line[data-fm-mid="' + membre.id + '"]');
+    verifie('formation.html : ligne inscrit rendue + bouton inline \u2716 Retirer pr\u00e9sent', Boolean(ligne) && Boolean(ligne.querySelector('.fm-remove')), errFo2.join('|'));
+    ligne.querySelector('[data-preview-mid]').click();
+    await new Promise((r) => setTimeout(r, 900));
+    const modale = wfo2.document.getElementById('memberPreviewModal');
+    const rmBtn = wfo2.document.getElementById('memberPreviewRemoveBtn');
+    verifie('modale d\u00e9tails ouverte, bouton \u00ab Supprimer la r\u00e9servation \u00bb VISIBLE (membre inscrit)', modale && !modale.hidden && rmBtn && !rmBtn.hidden);
+    rmBtn.click(); // window.confirm = () => true dans le harnais
+    await new Promise((r) => setTimeout(r, 900));
+    inscrits = await (await fetch(`${origine}/api/formations/${f301.id}/inscrits`)).json();
+    verifie('clic \u00ab Supprimer la r\u00e9servation \u00bb \u2192 DELETE /inscrits, plus aucun inscrit (fiche membre conserv\u00e9e)', Array.isArray(inscrits) && inscrits.length === 0, inscrits && inscrits.length);
+    const membreApres = await (await fetch(`${origine}/api/membres/${membre.id}`)).json();
+    verifie('la fiche membre existe toujours apr\u00e8s suppression de la r\u00e9servation', membreApres && membreApres.id === membre.id);
 }
 
 // ---- 1septies) fermetures (v1.4.0) : exclusion de la page formations + carte dashboard ----
