@@ -398,6 +398,7 @@
                     ((res.champsMembresMaj || 0) ? ', ' + res.champsMembresMaj + ' champ(s) membre mis \u00e0 jour' : '') +
                     ((res.inscriptionsDeplacees || 0) ? ', ' + res.inscriptionsDeplacees + ' inscription(s) d\u00e9plac\u00e9e(s)' : '') +
                     ((res.inscriptionsReparees || 0) ? ', ' + res.inscriptionsReparees + ' inscription(s) restaur\u00e9e(s)' : '') +
+                    ((res.versNonResolus || 0) ? ', \u26a0\ufe0f ' + res.versNonResolus + ' d\u00e9tach\u00e9e(s) (date sans formation)' : '') +
                     ((res.nonResolus || []).length ? ', \u26a0\ufe0f ' + res.nonResolus.length + ' non r\u00e9solu(s)' : '') + '.';
                 renderBookingsQueue();
                 csvHideReport();

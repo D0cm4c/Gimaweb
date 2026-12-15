@@ -748,3 +748,12 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **Bug** : après suppression d'une inscription via le bouton ✖ de formation.html, le ré-import du CSV ne la restaurait pas — le booking restait `processed=1` et la boucle « doublon » ne recréait l'inscription que si l'event_id avait changé.
 - **Fix** (`server/import-bookings.js`) : au ré-import d'un doublon rattaché (`local_member_id` + event_id résolu), si la ligne `formations_members` manque, elle est **recréée** (`inscrireDuBooking`, idempotent) — le CSV du site est la source de vérité. Rapport : `inscriptionsReparees`, notifié ✅ `inscription_reparee`. Le statut de la modale 📥 l'affiche aussi. `page-formations.js?v=50`.
 - Test m13 : **67/67** (✖ simulé → ré-import restaure, notif émise, ré-import suivant = 0 réparation). Suite m0…m14 verte, lint 0 erreur.
+
+## v1.6.20 — import CSV : correspondance « Date et heure de début » VRAIMENT stricte (fin du « 29 pour 8 »)
+
+- **Bug prod** : des cellules date du vrai export sont **sans heure** (« 05/01/2027 ») → le parseur exigeait l'heure → date ignorée → repli « formation la plus récente du titre » → les 29 résas du titre s'empilaient sur le module du 5/1/2027 (8 réels). La plage [start_date, +370 j] pouvait aussi couvrir plusieurs modules de même titre.
+- **Fix** (`server/import-bookings.js`) :
+  - `parseDateUs`/`datesPossibles` : **heure optionnelle** ; la ligne garde `date_brute` + `colonneDate`.
+  - `resoudreEventId` STRICT quand le CSV a une colonne date (même cellule vide) : correspondance **exacte** `formation_dates`/`start_date` (les 2 interprétations M/D et D/M) → **jamais** de repli « plus récent » ; repli par plage [start, +370 j] seulement sur les formations sans `formation_dates` et **uniquement si un seul candidat matche** (plage ambiguë → non résolu). Repli « plus récent » conservé seulement si le CSV n'a aucune colonne date.
+  - **Nettoyage auto de la pollution** au ré-import : date fournie mais non résolue sur un titre connu → `event_id` vidé, inscription **détachée** de l'ancienne formation (`versNonResolus`, notifié ⚠️) ; sans aucune date, l'ancienne résolution est conservée (protection si sync KO).
+- Test m13 : **76/76** (date sans heure, cellule vide → null, plage ambiguë → null, plage unique → ok, exact prioritaire, détachement 91006 sans toucher l'autre inscription). Suite m0…m14 verte, lint 0 erreur. `page-formations.js?v=51`.
