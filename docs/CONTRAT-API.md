@@ -129,6 +129,7 @@ Body : JSON `{ "csv": "..." }` (ou `text/csv` brut, limite 8 Mo) ; `?essai=1` ou
 - **Doublon** (ID déjà en base au ré-import) : infos du membre rattaché **mises à jour** (`ecraser`), inscription **déplacée** si l'event_id re-résolu diffère (`inscriptionsDeplacees`), résa « ignorée » de nouveau résolue remise dans la file (`reprisIgnores`). Un ré-import non résolu n'efface jamais un event_id déjà résolu.
 - Rapport enrichi : `champsMembresRemplis`, `champsMembresMaj`, `inscriptionsDeplacees`, `reprisIgnores`, `separateur`, `colonnes`.
 - v1.6.19 : `inscriptionsReparees` — inscription supprimée localement (✖) mais résa toujours active côté site → **restaurée** au ré-import.
+- v1.6.21 : non résolu + date passée → `passee: true` dans `nonResolus`, `nonResolusPassees`, auto-ignoré (`ignored_passe`) ; date future non résolue → reste en file de revue.
 - v1.6.20 : résolution **stricte** par date (colonne date présente = jamais de repli « plus récent » ; plage +370 j unique-candidat uniquement ; heure optionnelle dans les dates) + `versNonResolus` (ré-import : date non résolue → inscription détachée, résa en revue).
 - Frontend : la modale 📥 fait un **dry-run** à la sélection du fichier, affiche le rapport, et n'écrit qu'après **confirmation** (bouton ✅ + `confirm()`).
 
