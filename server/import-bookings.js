@@ -90,6 +90,24 @@ function parseDateUs(v) {
     return { date: `${year}-${p2(month)}-${p2(day)}`, time: `${p2(Number(h))}:${mi}` };
 }
 
+// v1.6.17 : une date « 05/01/27 » est ambiguë (M/D américain de l'export MEC « 1/20/27 »
+// vs D/M français d'Excel « 05/01/2027 »). On renvoie LES DEUX interprétations quand les
+// deux sont valides ; la résolution d'événement essaiera chacune contre les dates des formations.
+export function datesPossibles(v) {
+    const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s+(\d{1,2})[:hH](\d{2})/);
+    if (!m) return [];
+    const a = Number(m[1]), b = Number(m[2]);
+    let year = Number(m[3]); if (year < 100) year += 2000;
+    const p2 = (n) => String(n).padStart(2, '0');
+    const mk = (mo, jo) => (mo >= 1 && mo <= 12 && jo >= 1 && jo <= 31) ? `${year}-${p2(mo)}-${p2(jo)}` : null;
+    const md = mk(a, b); // lecture M/D (format vu sur l'export MEC : « 1/20/27 » = 20 janv.)
+    const dm = mk(b, a); // lecture D/M (Excel FR)
+    const out = [];
+    if (md) out.push(md);
+    if (dm && dm !== md) out.push(dm);
+    return out;
+}
+
 const mapStatutCsv = (s) => {
     const n = normHeader(s);
     if (!n) return 'CONFIRMED';
@@ -159,6 +177,7 @@ export function parserExportMecBookings(texte) {
             event_title: iEvent >= 0 ? String(r[iEvent] || '').trim() : '',
             event_id_direct: /^\d+$/.test(evIdRaw) ? evIdRaw : '',
             date_occ: debut ? debut.date : '',
+            dates_occ: datesPossibles(iDebut >= 0 ? r[iDebut] : ''),
             member_no: mNo ? Number(mNo[1]) : null,
             member_no_brut: brutMembre && !mNo ? brutMembre : '',
             first_name: parts.shift() || '',
@@ -173,24 +192,61 @@ export function parserExportMecBookings(texte) {
     return out;
 }
 
-// ---- Résolution titre d'événement (+ date d'occurrence) → event_id MEC des formations syncées ----
-export function resoudreEventId(db, { event_title, date_occ }) {
+// ---- Résolution titre d'événement → event_id MEC des formations syncées ----
+// v1.6.17 : STRICTE par date. La colonne « Date et heure de début » du CSV est comparée aux
+// formation_dates (et start_date) des formations du MÊME titre, en essayant chaque
+// interprétation de la date (M/D ou D/M). Plusieurs modules peuvent porter le même titre
+// (« Je débute en informatique » existe en oct. 2026 ET janv. 2027) : si la date ne correspond
+// à AUCUNE formation du titre → NON résolu (null → file de revue + rapport nonResolus),
+// JAMAIS de repli sur la plus récente (sinon toutes les résa du titre s'empilent sur la
+// mauvaise formation : 29 résas vues pour 8 réelles). Repli « plus récente » seulement quand
+// le CSV n'a aucune date.
+export function resoudreEventId(db, { event_title, date_occ, dates_occ }) {
     const cible = normaliserTitre(event_title || '');
     if (!cible) return null;
     const cands = db.prepare('SELECT id, event_id, title, start_date FROM formations').all()
         .filter((f) => normaliserTitre(f.title) === cible);
     if (!cands.length) return null;
-    if (cands.length === 1) return String(cands[0].event_id);
-    // même titre sur plusieurs modules (répété dans l'année) : la date d'occurrence départage
-    let pool = cands;
-    if (date_occ) {
-        const ph = cands.map(() => '?').join(', ');
-        const dates = db.prepare(`SELECT formation_id, date FROM formation_dates WHERE formation_id IN (${ph})`).all(...cands.map((c) => c.id));
-        const avecDate = cands.filter((c) => c.start_date === date_occ || dates.some((d) => d.formation_id === c.id && d.date === date_occ));
-        if (avecDate.length) pool = avecDate;
+    const dates = (Array.isArray(dates_occ) && dates_occ.length ? dates_occ : (date_occ ? [date_occ] : [])).filter(Boolean);
+    if (!dates.length) {
+        cands.sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
+        return String(cands[0].event_id);
     }
-    pool = [...pool].sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
-    return String(pool[0].event_id);
+    // 1) correspondance exacte : formation_dates ou start_date
+    const ph = cands.map(() => '?').join(', ');
+    const drows = db.prepare(`SELECT formation_id, date FROM formation_dates WHERE formation_id IN (${ph})`).all(...cands.map((c) => c.id));
+    let exact = [];
+    for (const d of dates) {
+        for (const c of cands) {
+            if (c.start_date === d || drows.some((x) => x.formation_id === c.id && x.date === d)) exact.push(c);
+        }
+    }
+    exact = [...new Map(exact.map((c) => [c.event_id, c])).values()];
+    if (exact.length) {
+        exact.sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
+        return String(exact[0].event_id);
+    }
+    // 2) repli par plage UNIQUEMENT pour les formations SANS formation_dates
+    //    (sync sans clé MEC : seule start_date est connue) : date dans [start_date, +370 j]
+    let plage = [];
+    for (const d of dates) {
+        const dd = new Date(d + 'T00:00:00Z');
+        if (isNaN(dd)) continue;
+        for (const c of cands) {
+            if (!c.start_date) continue;
+            if (drows.some((x) => x.formation_id === c.id)) continue; // dates connues → l'absence d'exact = pas elle
+            const deb = new Date(c.start_date + 'T00:00:00Z');
+            const fin = new Date(deb); fin.setUTCDate(fin.getUTCDate() + 370);
+            if (dd >= deb && dd <= fin) plage.push(c);
+        }
+    }
+    plage = [...new Map(plage.map((c) => [c.event_id, c])).values()];
+    if (plage.length) {
+        plage.sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
+        return String(plage[0].event_id);
+    }
+    // 3) date fournie mais aucune formation du titre ne la contient → non résolu
+    return null;
 }
 
 // ---- Import complet : parse → résolution event_id → upsert (idempotent) → auto-liens certains → miroir ----

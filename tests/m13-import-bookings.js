@@ -157,6 +157,26 @@ try {
     try { parserExportMecBookings('Foo;Bar;Baz;Qux;Quux\r\n1;2;3;4;5\r\n'); } catch (e) { msgErr = e.message; }
     verifie('erreur lisible : colonnes détectées + séparateur affichés', msgErr.includes("colonne 'ID' introuvable") && msgErr.includes('Foo | Bar | Baz | Qux | Quux') && msgErr.includes('";"'), msgErr.slice(0, 160));
 
+
+    // ---- 6. v1.6.17 : résolution STRICTE par « Date et heure de début » (plusieurs modules, même titre) ----
+    const { datesPossibles } = await import('../server/import-bookings.js');
+    verifie('datesPossibles « 05/01/27 » → M/D 2027-05-01 ET D/M 2027-01-05', JSON.stringify(datesPossibles('05/01/27 9:30')) === JSON.stringify(['2027-05-01', '2027-01-05']), datesPossibles('05/01/27 9:30'));
+    verifie('datesPossibles « 15/06/27 » → seule 2027-06-15 valide (mois 15 impossible en M/D)', JSON.stringify(datesPossibles('15/06/27 9:30')) === JSON.stringify(['2027-06-15']), datesPossibles('15/06/27 9:30'));
+    verifie('« Je débute en informatique » + 05/01/27 (ambigu) → 11170 via D/M 2027-01-05, PAS 2027-05-01', resoudreEventId(db, { event_title: 'Je débute en informatique', dates_occ: datesPossibles('05/01/27 9:30') }) === '11170');
+    verifie('« Je débute en informatique » + 05/10/26 → 10782 via D/M 2026-10-05 (module d\'octobre)', resoudreEventId(db, { event_title: 'Je débute en informatique', dates_occ: datesPossibles('05/10/26 9:30') }) === '10782');
+    verifie('date hors de TOUTE formation du titre → null (non résolu, JAMAIS de repli sur la plus récente)', resoudreEventId(db, { event_title: 'Je débute en informatique', dates_occ: datesPossibles('15/06/27 9:30') }) === null);
+    verifie('sans date : repli sur la plus récente du même titre (11170)', resoudreEventId(db, { event_title: 'Je débute en informatique', dates_occ: [] }) === '11170');
+    const CSV_DATES = [HEADER,
+        ligne({ id: '90006', event: 'Je débute en informatique', debut: '05/01/27 9:30', commande: '12/01/26 10:00', nom: 'A Un', email: 'a@x.be', confirmation: 'Confirmé' }),
+        ligne({ id: '90007', event: 'Je débute en informatique', debut: '05/10/26 9:30', commande: '09/01/26 10:00', nom: 'B Deux', email: 'b@x.be', confirmation: 'Confirmé' }),
+        ligne({ id: '90008', event: 'Je débute en informatique', debut: '15/06/27 9:30', commande: '12/01/26 10:00', nom: 'C Trois', email: 'c@x.be', confirmation: 'Confirmé' })
+    ].join('\r\n');
+    const rapD = importerBookingsCsv(db, CSV_DATES, { appliquer: true, notifier });
+    const e6 = db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('90006').event_id;
+    const e7 = db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('90007').event_id;
+    const e8 = db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('90008').event_id;
+    verifie('import apply : 90006 (05/01/27) → 11170, 90007 (05/10/26) → 10782, 90008 (15/06/27) → non résolu', e6 === '11170' && e7 === '10782' && e8 === '' && rapD.nonResolus.length === 1 && rapD.nonResolus[0].id === '90008', { e6, e7, e8, nr: rapD.nonResolus });
+
     console.log(`\n🏁 M13 : ${ok}/${tout} tests OK`);
 } catch (e) {
     console.log('❌ EXCEPTION', e);

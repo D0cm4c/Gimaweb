@@ -727,3 +727,10 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
   - **erreur diagnostique** : liste les colonnes telles qu'écrites + séparateur détecté, et le rapport expose `separateur`/`colonnes`.
 - CLI `tools/import-bookings-csv.js` lit via `lireCsvFichier` (sniff d'encodage).
 - Test m13 étendu : **42/42** (séparateur `;`, ligne de titre, en-têtes EN + Event ID, fichier Latin-1252, message d'erreur avec colonnes). Suite m0…m14 verte, lint 0 erreur.
+
+## v1.6.17 — import CSV : résolution STRICTE par date + « supprimer la réservation » dans formation.html
+
+- **Bug « 29 résa au lieu de 8 »** : toutes les résa d'un même titre (ex. « Je débute en informatique ») s'empilaient sur la formation la plus récente, quelle que soit la colonne « Date et heure de début ».
+- **Fix** (`server/import-bookings.js`) : `datesPossibles()` (interprétations M/D et D/M des dates ambiguës type `05/01/27` — l'export MEC est en M/D, Excel FR en D/M) + `resoudreEventId` réécrit : quand une date est fournie, correspondance exacte sur `formation_dates`/`start_date` de **toutes** les formations de même titre normalisé (les deux interprétations essayées) ; repli par plage [start_date, +370 j] UNIQUEMENT pour les candidats sans `formation_dates` ; **sinon non résolu — jamais de repli « plus récent » quand une date est donnée**. Chaque ligne importe `dates_occ`.
+- **formation.html** : bouton **✖ Retirer** sur chaque ligne d'inscrit (désinscription via `DELETE /api/formations/:id/inscrits/:memberId`, 204) + bouton **✖ Supprimer la réservation** dans la modale « détails » du membre (visible seulement s'il est inscrit à la formation affichée). `page-formation.js?v=9`. La fiche membre est conservée.
+- Test m13 étendu : **49/49** (05/01/27 → event 11170 en D/M, 05/10/26 → 10782, 15/06/27 → non résolu…). m7-dom : scénario réel du retrait (ligne + bouton inline, modale + bouton, clic → DELETE → 0 inscrit, fiche membre conservée) — 6 nouveaux asserts. Suite m0…m14 verte, lint 0 erreur.
