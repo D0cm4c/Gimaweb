@@ -772,4 +772,5 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
   - Au ré-import, un `event_id` déjà résolu est **toujours conservé** quand la date ne re-matche rien (plus de détachement auto). Seul un event_id qui change VRAIMENT (correspondance exacte trouvée sur une autre formation) déplace l'inscription.
   - `resoudreEventId` : nouvelle correspondance **mois/jour** sur `start_date` des formations sans `formation_dates` (rattrape « Le lundi 5 janvier » → 2026 vs CSV 2027-01-05), unique-candidat uniquement ; l'ordre reste : exact (formation_dates/start_date) → mois/jour → plage +370 j unique → null.
   - `nonResolus` = event_id final vide uniquement (les doublons conservés n'y figurent plus).
-- Test m13 : **82/82** (ré-import sans correspondance → event_id conservé + inscription conservée ; mois/jour 2027→f8(2026) ; ambigu → null ; exacte prioritaire). Suite m0…m14 verte, lint 0 erreur.
+- Raffinement : au ré-import, non résolu + **date passée** → event_id vidé + inscription détachée (event hors fenêtre, attribution forcément fausse) ; non résolu + date future → event_id conservé.
+- Test m13 : **83/83** (ré-import sans correspondance → event_id conservé + inscription conservée ; mois/jour 2027→f8(2026) ; ambigu → null ; exacte prioritaire). Suite m0…m14 verte, lint 0 erreur.

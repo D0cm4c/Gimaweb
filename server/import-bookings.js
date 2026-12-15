@@ -320,12 +320,11 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
         if (old) {
             anciens.set(String(b.id), old);
             if (!b.event_id && old.event_id) {
-                // v1.6.22 : on NE VIDE JAMAIS un event_id déjà résolu au ré-import (sinon, si les
-                // dates des formations sont imprécises — extrait sans année, pas de clé MEC —,
-                // une résolution nulle viderait tout : « plus personne d'inscrit »). On garde
-                // l'ancienne résolution ; un event_id qui CHANGE vraiment (correspondance exacte
-                // trouvée ailleurs) déplace l'inscription après upsert.
-                b.event_id = old.event_id;
+                // v1.6.22 : date FUTURE non résolue → on garde l'event_id (protection : si les dates
+                // des formations sont imprécises — extrait sans année, pas de clé MEC — un vidage
+                // viderait tout : « plus personne d'inscrit »). Date PASSÉE non résolue → event_id
+                // vidé : l'ancienne attribution était forcément fausse (event hors fenêtre).
+                b.event_id = (b._dateBrute && b.passee) ? '' : old.event_id;
             }
         }
     }
@@ -341,10 +340,20 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
     if (!appliquer) return rapport;
     const { ajoutes, misAJour } = appliquerUpsert(db, bookings.map(({ _resolu, event_title, date_occ, _dateBrute, passee, ...b }) => b));
     // v1.6.18 : doublons (résa déjà en base) → on met AUSSI à jour le membre et l'inscription :
-    let champsRemplis = 0, champsMaj = 0, inscriptionsDeplacees = 0, inscriptionsReparees = 0, reprisIgnores = 0;
+    let champsRemplis = 0, champsMaj = 0, inscriptionsDeplacees = 0, inscriptionsReparees = 0, reprisIgnores = 0, versNonResolus = 0;
     for (const b of bookings) {
         const old = anciens.get(String(b.id));
         if (!old) continue;
+        // v1.6.22 : non résolu + date PASSÉE au ré-import → l'ancienne inscription est
+        // forcément sur la mauvaise formation (event hors fenêtre) → on la DÉTACHE
+        if (old.local_member_id && old.event_id && !String(b.event_id || '')) {
+            const oldF = db.prepare('SELECT id, title FROM formations WHERE event_id = ?').get(old.event_id);
+            if (oldF) {
+                db.prepare('DELETE FROM formations_members WHERE formation_id = ? AND member_id = ?').run(oldF.id, old.local_member_id);
+                versNonResolus++;
+                notifier('non_resolu', `\u26a0\ufe0f R\u00e9sa ${b.id} (${b.event_title}, ${b.date_occ}) : date pass\u00e9e hors fen\u00eatre \u2192 inscription retir\u00e9e de \u00ab ${oldF.title} \u00bb.`, 'warning', { booking: b.id, member: old.local_member_id });
+            }
+        }
         if (old.local_member_id) {
             // l'event_id résolu a changé (meilleure résolution par date) → on DÉPLACE l'inscription
             if (old.event_id && String(b.event_id || '') && old.event_id !== String(b.event_id)) {
@@ -401,6 +410,7 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
     rapport.nonResolusPassees = nonResolus.filter((n) => n.passee).length;
     rapport.ignoresPassees = ignoresPassees;
     rapport.reprisIgnores = reprisIgnores;
+    rapport.versNonResolus = versNonResolus;
     rapport.desinscriptions = retraits.length;
     return rapport;
 }

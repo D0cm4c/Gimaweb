@@ -287,6 +287,11 @@ try {
     verifie('mois/jour hors plage et ambigu (15/06/2028, 2 candidats) → null (non résolu, jamais de repli)', resoudreEventId(db, { event_title: 'Atelier Confiance', colonneDate: true, date_brute: '15/06/2028 9:30', dates_occ: datesPossibles('15/06/2028 9:30') }) === null);
     verifie('date exacte prioritaire sur mois/jour : 05/01/27 → 11170 (f2 a des formation_dates)', resoudreEventId(db, { event_title: 'Je débute en informatique', colonneDate: true, date_brute: '05/01/27 9:30', dates_occ: datesPossibles('05/01/27 9:30') }) === '11170');
 
+    // v1.6.22 : doublon non résolu à date PASSÉE → event_id vidé + inscription détachée (event hors fenêtre)
+    const CSV_91006C = [HEADER, ligneReg({ id: '91006', event: 'Transférer et classer vos photos !', debut: '15/06/2025 9:30', commande: '12/10/26 23:34', nom: 'Anna Net', email: 'anna@test.be', membre: 'ADW-888' })].join('\r\n');
+    const rapNR2 = importerBookingsCsv(db, CSV_91006C, { appliquer: true, notifier });
+    verifie('doublon non résolu + date PASSÉE (15/06/2025) → event_id vidé + inscription DÉTACHÉE (versNonResolus=1)', rapNR2.versNonResolus === 1 && db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91006').event_id === '' && !db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm4'), { vnr: rapNR2.versNonResolus });
+
     console.log(`\n🏁 M13 : ${ok}/${tout} tests OK`);
 } catch (e) {
     console.log('❌ EXCEPTION', e);
