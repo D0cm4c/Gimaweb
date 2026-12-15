@@ -121,3 +121,7 @@ Body : JSON `{ "csv": "..." }` (ou `text/csv` brut, limite 8 Mo) ; `?essai=1` ou
 - Garde `member_no` (v1.6.8) : seul `ADW-1234` / `1234` est retenu (le bloc champs perso de l'export peut être décalé — ex. une adresse dans « Numéro de membre » → rejetée, avertissement).
 - Réponse : `{ lus, lignesUtiles, ajoutes, maj, doublonsFichier, nonResolus[], avertissements[], autoLies, desinscriptions, applique }`.
 - CLI équivalent (SSH) : `node tools/import-bookings-csv.js <db> <export.csv> [--apply]` (dry-run par défaut).
+
+## Lecture des formations non bloquante — v1.6.15
+
+`GET /api/formations` répond **depuis la base** sans attendre le site. Si les données sont périmées (> 15 min), une synchro est lancée en **arrière-plan** et le header `X-Sync-En-Cours: 1` est posé sur cette réponse (une seule synchro à la fois, partagée avec `POST /api/formations/sync`). Le bouton 🔄 (`POST /api/formations/sync`) reste synchrone : il attend la fin de la synchro et renvoie le bilan `{total, ajoutees, misesAJour, retirees}` (502 si le site est injoignable).

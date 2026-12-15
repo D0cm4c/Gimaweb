@@ -81,9 +81,14 @@ await D.solderImpressions(cree.id);
 const etat = await D.etatImpressions(cree.id);
 verifie('solderImpressions → solde 0', etat.solde === 0, etat);
 
-// Formations (serveur auto-sync au GET)
-const formations = await D.listFormations();
-verifie('listFormations → synchro serveur automatique', formations.length === 1 && formations[0].title === 'Anonymat en ligne', formations.length);
+// Formations (v1.6.15 : au GET périmé, la synchro part en ARRIÈRE-PLAN — on scrute jusqu'à ce qu'elle ait écrit en base)
+await D.listFormations();
+let formations = [];
+for (let i = 0; i < 50 && (!formations || formations.length === 0); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    formations = await D.listFormations();
+}
+verifie('listFormations → synchro serveur en arrière-plan (formation écrite ensuite)', formations.length === 1 && formations[0].title === 'Anonymat en ligne', formations.length);
 verifie('catégories résolues côté serveur', formations[0].categories === 'Internet & sécurité', formations[0].categories);
 const parEvent = await D.getFormationByEventId('501');
 verifie('getFormationByEventId', parEvent && String(parEvent.event_id) === '501', parEvent && parEvent.event_id);

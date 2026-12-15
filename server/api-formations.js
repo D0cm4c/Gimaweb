@@ -123,6 +123,19 @@ export const creerApiFormations = (db, { apresSync = null, sessionValide = () =>
     // Mémoire de sync : 15 min (TTL maquette). let DERNIERE_SYNC ici pour rester simple.
     let derniereSync = 0;
     const SYNC_TTL = 15 * 60 * 1000;
+    // v1.6.15 : la LECTURE ne bloque plus sur la synchro — GET /api/formations sert la base
+    // immédiatement et lance la synchro en ARRIÈRE-PLAN si les données sont périmées.
+    // Garde anti-concurrent : une seule synchro à la fois (partagée avec le POST manuel) ;
+    // le TTL compte les TENTATIVES (un site en panne ne se fait pas marteler toutes les visites).
+    let syncEnCours = null;
+    const lancerSync = () => {
+        if (syncEnCours) return syncEnCours;
+        derniereSync = Date.now();
+        syncEnCours = synchroniser()
+            .catch((e) => console.error('[gimaweb] sync formations arrière-plan :', e && e.message ? e.message : e))
+            .finally(() => { syncEnCours = null; });
+        return syncEnCours;
+    };
 
     // ---- v1.5.12 : cle API M.E. Calendar (page Parametres, issue #52) ----
     const journaliser = (message, severite = 'info') => db.prepare(
@@ -150,7 +163,12 @@ export const creerApiFormations = (db, { apresSync = null, sessionValide = () =>
 
     api.post('/formations/sync', async (req, res, next) => {
         try {
-            const resultat = await synchroniser();
+            // v1.6.15 : si une synchro arrière-plan tourne déjà, on attend celle-là
+            if (!syncEnCours) {
+                derniereSync = Date.now();
+                syncEnCours = synchroniser().finally(() => { syncEnCours = null; });
+            }
+            const resultat = await syncEnCours;
             derniereSync = Date.now();
             res.json(resultat);
         } catch (e) {
@@ -188,12 +206,13 @@ export const creerApiFormations = (db, { apresSync = null, sessionValide = () =>
         // audit nov. 2026 : Express 4 ne transfère pas les rejets de promesses au gestionnaire
         // d'erreurs global — tout le corps async est protégé par ce try/catch + next(e)
         try {
-            // Auto-sync si les données sont périmées (> 15 min) — transparent pour le lecteur
-            if (Date.now() - derniereSync > SYNC_TTL) {
-                try {
-                    await synchroniser();
-                    derniereSync = Date.now();
-                } catch { /* site injoignable : on sert les données en base */ }
+            // Auto-sync si les données sont périmées (> 15 min) — v1.6.15 : EN ARRIÈRE-PLAN.
+            // La réponse part tout de suite depuis la base ; la page n'attend plus le site.
+            // Le header X-Sync-En-Cours signale qu'une synchro tourne (affichage optionnel).
+            const perime = Date.now() - derniereSync > SYNC_TTL;
+            if (perime) {
+                lancerSync();
+                res.set('X-Sync-En-Cours', '1');
             }
             const formations = db.prepare(
                 `SELECT f.*,

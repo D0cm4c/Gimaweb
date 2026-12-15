@@ -706,3 +706,11 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **Spécificités du vrai export gérées** : pas d'event_id dans le CSV → résolution par **titre normalisé + date d'occurrence** (`formation_dates`) contre les formations syncées (les titres non résolus sont listés dans le rapport `nonResolus`) ; bloc « champs perso » parfois décalé d'une colonne → la **garde de format member_no** rejette « Rue de la Prévoyance 4bte2 » (jamais un faux n° ; matching email/nom en repli) ; dates US `M/D/YY` ; statuts FR (Confirmé/En attente/Annulé → CONFIRMED/PENDING/CANCELED).
 - **Miroir conservé** : une réservation passée « Annulé » dans un nouvel export désinscrit automatiquement le membre rattaché (notifié 🔴). Les matchs certains (n° membre / email exact) sont auto-ratttachés à l'import, comme pour le pull.
 - Test m13 : **33/33** (parseur, dates US, statuts, garde member_no, résolution titre+date, dry-run sans écriture, apply, idempotence du ré-import, miroir annulation). Suite m0…m13 verte, lint 0 erreur.
+
+## v1.6.15 — formations : la lecture ne bloque plus sur la synchro + appels API MEC parallélisés
+
+- **Problème** : `GET /api/formations` attendait `synchroniser()` quand les données avaient > 15 min → la page Formations (et toute visite) bloquait sur le site. Avec la clé MEC (v1.6.13), la synchro faisait ~150 appels HTTP **séquentiels** (`/events/:id` + `/next-occurrences` × 76 événements) → 30–90 s de freeze.
+- **Fix serveur** (`api-formations.js`) : `GET /api/formations` répond **immédiatement depuis la base** ; si périmé (> 15 min), la synchro est lancée en **arrière-plan** (header `X-Sync-En-Cours: 1` pour info) avec une garde anti-concurrent partagée avec `POST /api/formations/sync` (bouton 🔄, toujours synchrone et explicite). Le TTL compte les tentatives (un site en panne n'est pas martelé à chaque visite).
+- **Fix perf** (`server/mec.js`) : `poolConcurrence()` (pool de 6, timeout 8 s/appel) pour les appels par événement de l'API MEC. Mesuré (m14, mock ralenti) : 30 événements en **3,9 s** au lieu de ~18 s séquentiel, max de concurrence = 6.
+- Aucun changement frontend : la liste se charge instantanément, le 🔄 reste pour forcer.
+- Test m14 : **11/11** (parallélisme + bornes, GET < 700 ms avec header, synchro arrière-plan terminée 30/30, POST sync 200). Suite m0…m14 verte, lint 0 erreur.
