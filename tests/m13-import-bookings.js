@@ -240,6 +240,16 @@ try {
     const bIgn2 = db.prepare('SELECT * FROM bookings_remote WHERE id = ?').get('91004');
     verifie('ré-import 91004 titre connu → reprisIgnores=1 + auto-rattachement + inscrit à f1', rapIgn.reprisIgnores === 1 && bIgn2.processed === 1 && bIgn2.processed_action === 'auto_linked' && !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm1'), { repris: rapIgn.reprisIgnores, a: bIgn2.processed_action });
 
+    // ---- 8. v1.6.19 : inscription supprimée localement (bouton ✖) → le ré-import la RESTAURE ----
+    // 91001 est auto-rattaché à m1 sur f1 (event 11285) ; on supprime la ligne comme le bouton ✖ de formation.html
+    db.prepare('DELETE FROM formations_members WHERE formation_id = ? AND member_id = ?').run('f1', 'm1');
+    verifie('préparation : inscription de m1 sur f1 supprimée (simule le ✖)', !db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm1'));
+    const rapRep = importerBookingsCsv(db, CSV_REG2, { appliquer: true, notifier }); // CSV_REG2 = 91001 seul, doublon
+    verifie('ré-import du doublon 91001 : inscription RESTAURÉE sur f1 (inscriptionsReparees=1)', rapRep.inscriptionsReparees === 1 && !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm1'), { rep: rapRep.inscriptionsReparees });
+    verifie('notification inscription_reparee émise', notifs.some((n) => n.type === 'inscription_reparee' && /91001/.test(n.message)));
+    const rapRep2 = importerBookingsCsv(db, CSV_REG2, { appliquer: true, notifier });
+    verifie('ré-import suivant : rien à réparer (déjà inscrit, inscriptionsReparees=0)', (rapRep2.inscriptionsReparees || 0) === 0, rapRep2.inscriptionsReparees);
+
     console.log(`\n🏁 M13 : ${ok}/${tout} tests OK`);
 } catch (e) {
     console.log('❌ EXCEPTION', e);

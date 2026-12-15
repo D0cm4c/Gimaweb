@@ -314,7 +314,7 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
     if (!appliquer) return rapport;
     const { ajoutes, misAJour } = appliquerUpsert(db, bookings.map(({ _resolu, event_title, date_occ, ...b }) => b));
     // v1.6.18 : doublons (résa déjà en base) → on met AUSSI à jour le membre et l'inscription :
-    let champsRemplis = 0, champsMaj = 0, inscriptionsDeplacees = 0, reprisIgnores = 0;
+    let champsRemplis = 0, champsMaj = 0, inscriptionsDeplacees = 0, inscriptionsReparees = 0, reprisIgnores = 0;
     for (const b of bookings) {
         const old = anciens.get(String(b.id));
         if (!old) continue;
@@ -328,6 +328,18 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
                     inscrireDuBooking(db, b, old.local_member_id);
                     inscriptionsDeplacees++;
                     notifier('inscription_maj', `↔️ Inscription déplacée de « ${oldF.title} » vers « ${newF.title} » (re-résolution par date au ré-import).`, 'info', { booking: b.id, member: old.local_member_id });
+                }
+            }
+            // v1.6.19 : inscription supprimée localement (bouton ✖ de formation.html) mais résa
+            // toujours active côté site → le ré-import la RESTAURE (le CSV est la source de vérité)
+            if (String(b.event_id || '')) {
+                const fNow = db.prepare('SELECT id, title FROM formations WHERE event_id = ?').get(String(b.event_id));
+                const deja = fNow && db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get(fNow.id, old.local_member_id);
+                if (fNow && !deja) {
+                    inscrireDuBooking(db, b, old.local_member_id);
+                    inscriptionsReparees++;
+                    const mb = db.prepare('SELECT first_name, last_name, member_no FROM members WHERE id = ?').get(old.local_member_id);
+                    notifier('inscription_reparee', `✅ Inscription restaurée : ${mb ? mb.first_name + ' ' + mb.last_name + (mb.member_no ? ' #' + mb.member_no : '') : old.local_member_id} à « ${fNow.title} » (résa ${b.id} toujours active sur le site, ré-import).`, 'success', { booking: b.id, member: old.local_member_id, formation: fNow.id });
                 }
             }
             // infos du membre rattaché : champs vides remplis, champs remplis MIS À JOUR (fiche site plus récente)
@@ -348,6 +360,7 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
     rapport.champsMembresRemplis = champsRemplis + auto.reduce((n, r) => n + (r.champsRemplis || 0), 0);
     rapport.champsMembresMaj = champsMaj + auto.reduce((n, r) => n + (r.champsMisAJour || 0), 0);
     rapport.inscriptionsDeplacees = inscriptionsDeplacees;
+    rapport.inscriptionsReparees = inscriptionsReparees;
     rapport.reprisIgnores = reprisIgnores;
     rapport.desinscriptions = retraits.length;
     return rapport;

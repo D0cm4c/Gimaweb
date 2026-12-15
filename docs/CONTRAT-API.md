@@ -128,6 +128,7 @@ Body : JSON `{ "csv": "..." }` (ou `text/csv` brut, limite 8 Mo) ; `?essai=1` ou
 - Au rattachement (auto n°/email ou validation manuelle `linked`/`created`) : champs **vides** du membre remplis depuis `reg` (âge depuis la naissance, adresse, CP, tél, genre, statut normalisé).
 - **Doublon** (ID déjà en base au ré-import) : infos du membre rattaché **mises à jour** (`ecraser`), inscription **déplacée** si l'event_id re-résolu diffère (`inscriptionsDeplacees`), résa « ignorée » de nouveau résolue remise dans la file (`reprisIgnores`). Un ré-import non résolu n'efface jamais un event_id déjà résolu.
 - Rapport enrichi : `champsMembresRemplis`, `champsMembresMaj`, `inscriptionsDeplacees`, `reprisIgnores`, `separateur`, `colonnes`.
+- v1.6.19 : `inscriptionsReparees` — inscription supprimée localement (✖) mais résa toujours active côté site → **restaurée** au ré-import.
 - Frontend : la modale 📥 fait un **dry-run** à la sélection du fichier, affiche le rapport, et n'écrit qu'après **confirmation** (bouton ✅ + `confirm()`).
 
 
