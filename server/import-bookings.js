@@ -80,8 +80,16 @@ const GARDE_MEMBER_NO = /^\s*(?:adw[\s-]*)?(\d{3,})\s*$/i; // identique à booki
 
 // Date US « M/D/YY H:MM » (ex. « 1/20/27 9:29 » = 20 janv. 2027 — MEC exporte en M/D/Y)
 function parseDateUs(v) {
+    const brut = String(v || '').trim();
+    // v1.6.24 : format ISO « 2027-01-20 09:30:00 » (vrai export MEC récent)
+    const iso = brut.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2})[:hH](\d{2})(?::\d{2})?)?/);
+    if (iso) {
+        const [, y, mo, jo, h, mi] = iso;
+        const p2 = (n) => String(n).padStart(2, '0');
+        return { date: `${y}-${mo}-${jo}`, time: h ? `${p2(Number(h))}:${mi}` : '00:00' };
+    }
     // v1.6.20 : heure optionnelle (« 05/01/2027 » seul doit parser aussi)
-    const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:\s+(\d{1,2})[:hH](\d{2}))?/);
+    const m = brut.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:\s+(\d{1,2})[:hH](\d{2}))?/);
     if (!m) return null;
     let [, mo, jo, an, h, mi] = m;
     let month = Number(mo), day = Number(jo);
@@ -290,6 +298,10 @@ export function resoudreEventId(db, { event_title, date_occ, dates_occ, date_bru
 // { appliquer: false } = dry-run (rapport seul, aucune écriture).
 export function importerBookingsCsv(db, texte, { appliquer = false, notifier = () => {} } = {}) {
     const lignes = parserExportMecBookings(texte);
+    // v1.6.23 : diagnostic — titres des formations en base + celles qui ont des vraies dates
+    const titresConnus = new Set(db.prepare('SELECT title FROM formations').all().map((f) => normaliserTitre(f.title)));
+    const formationsEnBase = db.prepare('SELECT COUNT(*) n FROM formations').get().n;
+    const formationsAvecDates = db.prepare('SELECT COUNT(DISTINCT formation_id) n FROM formation_dates').get().n;
     const vus = new Set();
     const bookings = [];
     const avertissements = [];
@@ -330,12 +342,13 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
     }
     const existants = new Set(anciens.keys());
     // v1.6.22 : non résolu = event_id final vide (jamais de vidage : un doublon garde son event_id)
-    const nonResolus = bookings.filter((b) => !b.event_id).map((b) => ({ id: b.id, evenement: b.event_title, date: b.date_occ, passee: !!b.passee }));
+    const nonResolus = bookings.filter((b) => !b.event_id).map((b) => ({ id: b.id, evenement: b.event_title, date: b.date_occ, passee: !!b.passee, titreConnu: titresConnus.has(normaliserTitre(b.event_title)) }));
     const rapport = {
         lus: lignes.length, lignesUtiles: bookings.length, doublonsFichier,
         separateur: lignes.separateur, colonnes: Array.isArray(lignes.header) ? lignes.header.length : 0,
         ajoutes: bookings.length - existants.size, maj: existants.size,
-        nonResolus, avertissements, applique: appliquer
+        nonResolus, avertissements, applique: appliquer,
+        formationsEnBase, formationsAvecDates // v1.6.23 : diagnostic (0 formation = sync pas faite / clé MEC absente)
     };
     if (!appliquer) return rapport;
     const { ajoutes, misAJour } = appliquerUpsert(db, bookings.map(({ _resolu, event_title, date_occ, _dateBrute, passee, ...b }) => b));

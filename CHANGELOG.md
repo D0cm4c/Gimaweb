@@ -774,3 +774,16 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
   - `nonResolus` = event_id final vide uniquement (les doublons conservés n'y figurent plus).
 - Raffinement : au ré-import, non résolu + **date passée** → event_id vidé + inscription détachée (event hors fenêtre, attribution forcément fausse) ; non résolu + date future → event_id conservé.
 - Test m13 : **83/83** (ré-import sans correspondance → event_id conservé + inscription conservée ; mois/jour 2027→f8(2026) ; ambigu → null ; exacte prioritaire). Suite m0…m14 verte, lint 0 erreur.
+
+## v1.6.23 — import CSV : encodage du fichier fiabilisé + modale 📥 réécrite en clair + diagnostic
+
+- **Fix prod « tjrs rien »** : le navigateur lisait le fichier en UTF-8 alors que l'export Excel FR est en **Windows-1252** → accents illisibles → titres qui ne matchaient plus en base → tout partait en « non résolu ». Le navigateur sniffe maintenant l'encodage (UTF-8 strict d'abord, sinon Windows-1252), et `normaliserTitre` est **insensible aux accents** des deux côtés (é→e, apostrophes '’→rien).
+- **Diagnostic dans le rapport** : `formationsEnBase`, `formationsAvecDates`, et chaque non résolu porte `titreConnu` (le titre existe en base ?) et `passee` (date passée ?) → la modale dit exactement quoi faire (🔄 Actualiser si 0 formation, clé MEC si pas de dates, titre inconnu = encodage/sync).
+- **Modale 📥 réécrite en français clair** : résumé en badges (✅ nouvelles · 🔄 déjà connues sans doublon · 👤 membres reconnus · ⚠️ sans formation · ℹ️ trop vieilles ignorées auto), encadré « Si tu confirmes : … inscrit à la formation du bon jour … Rien n'est écrit avant ton clic sur ✅ », alertes actionnables, et détails techniques repliés dans <details>. Statut : « 🔎 Analyse faite — RIEN n'est encore écrit. Clique sur ✅ Confirmer l'import… ». `page-formations.js?v=53`.
+- Test m13 : **88/88** (accents, apostrophes, diagnostic, titreConnu). Suite m0…m14 verte, lint 0 erreur.
+
+## v1.6.24 — import CSV : dates au format ISO « 2027-01-20 09:30:00 » (vrai export MEC, séparateur TAB)
+
+- **Bug prod « tjrs rien » (cause racine)** : le vrai export 215 lignes est en UTF-8 BOM, **séparateur TAB**, et les dates en **ISO** `YYYY-MM-DD HH:MM:SS` — le parseur ne reconnaissait que `J/M/AA` → 214/214 lignes sans date → tout « non résolu » → aucune inscription. `parseDateUs`/`datesPossibles` gèrent maintenant l'ISO (date seule ou avec heure), en plus de `J/M/AA` (heure optionnelle, interprétations M/D et D/M).
+- Vérifié sur le vrai fichier (analyse locale, rien de conservé) : 214 lignes lues, **0 sans date, 0 non résolu**, « Je débute en informatique » réparti par date (9 au 05/01/2027, 14 au 09/11/2026, 6 au 05/10/2026), champs formulaire → fiche membre (ex. #4249 : âge 48, adresse, CP, tél, F, actiris).
+- Test m13 : **92/92** (ISO avec/sans heure, CSV TAB+ISO, import exact). Suite m0…m14 verte, lint 0 erreur.
