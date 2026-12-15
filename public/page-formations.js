@@ -320,6 +320,37 @@
             });
         });
 
+        // v1.6.14 : import manuel d'un export CSV MEC « Bookings » (tant que le plugin WP
+        // n'est pas déployé) — idempotent : l'ID de réservation est la clé, aucun doublon.
+        var csvBtn = document.getElementById('bookingsCsvBtn');
+        var csvFile = document.getElementById('bookingsCsvFile');
+        var csvStatus = document.getElementById('bookingsCsvStatus');
+        if (csvBtn && csvFile) csvBtn.addEventListener('click', function () { csvFile.click(); });
+        if (csvFile) csvFile.addEventListener('change', function () {
+            var f = csvFile.files && csvFile.files[0];
+            if (!f) return;
+            csvBtn.disabled = true;
+            csvBtn.textContent = '⏳ Import…';
+            if (csvStatus) csvStatus.textContent = '';
+            var reader = new FileReader();
+            reader.onload = function () {
+                window.ADWDatabase.importBookingsCsv(String(reader.result)).then(function (res) {
+                    if (csvStatus) csvStatus.textContent = '📥 ' + (res.lus || 0) + ' lue(s) — ' + (res.ajoutes || 0) + ' ajoutée(s), ' +
+                        (res.maj || 0) + ' déjà connue(s) (maj, pas de doublon)' +
+                        ((res.autoLies || 0) ? ', ' + res.autoLies + ' rattachement(s) auto' : '') +
+                        ((res.nonResolus || []).length ? ', ⚠️ ' + res.nonResolus.length + ' événement(s) non résolu(s)' : '') + '.';
+                    renderBookingsQueue();
+                }).catch(function (err) {
+                    if (csvStatus) csvStatus.textContent = '⚠️ ' + (err && err.message ? err.message : 'import impossible');
+                }).finally(function () {
+                    csvBtn.disabled = false;
+                    csvBtn.textContent = '📥 Importer un export CSV…';
+                    csvFile.value = '';
+                });
+            };
+            reader.readAsText(f);
+        });
+
         // Bouton « 🔄 Actualiser » : relance la synchro serveur (API MEC → base unique)
         // puis re-rend la page (v1.5.15 — le listener avait été perdu à la migration M5).
         // Même pattern que le bouton Resynchroniser de la fiche (page-formation.js).

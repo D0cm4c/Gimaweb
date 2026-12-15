@@ -110,3 +110,14 @@ Le serveur fetch lui-même le calendrier Nextcloud (`REPORT calendar-query`, Bas
 Consolidé dans [`server/schema.sql`](../server/schema.sql) — 16 tables de la maquette + tables serveur (`settings`, `audit_log`, `calendar_events` v1.6.0…), migrations historiques incluses. Une base de la maquette (export `.db`) doit s'ouvrir **telle quelle** sur le serveur.
 
 **member_no (v1.6.8)** : champ reg du formulaire MEC dont le libellé contient « membre » (ex. « Numéro de membre (Optionnel) »). Format accepté des deux côtés : `^(?:ADW[\s-]*)?\d{3,}$` (ex. `1234`, `ADW-1234`). Toute autre valeur (adresse, texte libre) est ignorée — jamais de faux match certain. Matching : n° de membre (certain) > e-mail exact (certain) > nom+prénom (candidats, jamais auto).
+
+## Import manuel des réservations (export CSV MEC) — v1.6.14
+
+`POST /api/bookings/import-csv` — session admin requise.
+Body : JSON `{ "csv": "..." }` (ou `text/csv` brut, limite 8 Mo) ; `?essai=1` ou `{ "essai": true }` = dry-run.
+
+- Le CSV est l'export MEC « Bookings » (admin WP → Bookings → Export) : colonne `ID` = id de réservation MEC = **clé naturelle** → import **idempotent** (jamais de doublon ; les IDs connus sont mis à jour).
+- Le CSV ne contient que le **titre** de l'événement : `event_id` est résolu par titre normalisé + date d'occurrence (`formation_dates`) contre les formations syncées. Titres non résolus → `rapport.nonResolus`.
+- Garde `member_no` (v1.6.8) : seul `ADW-1234` / `1234` est retenu (le bloc champs perso de l'export peut être décalé — ex. une adresse dans « Numéro de membre » → rejetée, avertissement).
+- Réponse : `{ lus, lignesUtiles, ajoutes, maj, doublonsFichier, nonResolus[], avertissements[], autoLies, desinscriptions, applique }`.
+- CLI équivalent (SSH) : `node tools/import-bookings-csv.js <db> <export.csv> [--apply]` (dry-run par défaut).
