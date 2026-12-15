@@ -116,6 +116,47 @@ try {
     verifie('miroir : 90002 annulé → désinscription de Marie de f1 (notifiée)', rap3.desinscriptions === 1 && !db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm2'), rap3.desinscriptions);
     verifie('miroir : notification auto_unlink émise', notifs.some((n) => n.type === 'auto_unlink' && /Marie Martin/.test(n.message)));
 
+
+    // ---- 5. v1.6.16 : robustesse du parseur sur les vrais exports Excel ----
+    const { detecterSeparateur, lireCsvFichier } = await import('../server/import-bookings.js');
+    verifie('détection séparateur : virgule', detecterSeparateur(CSV) === ',');
+    const CSV_PT = CSV.split('\r\n').join('\r\n').replace(/,/g, (m, off, str) => {
+        // remplace les virgules HORS guillemets par des points-virgules
+        let inQ = false;
+        for (let i = 0; i < off; i++) { if (str[i] === '"') inQ = !inQ; }
+        return inQ ? ',' : ';';
+    });
+    verifie('détection séparateur : point-virgule (export Excel FR)', detecterSeparateur(CSV_PT) === ';');
+    const pPt = parserExportMecBookings(CSV_PT);
+    verifie('CSV « ; » : 6 lignes, mêmes valeurs (séparateur auto)', pPt.length === 6 && pPt[0].id === '90001' && pPt[0].member_no === 1234 && pPt.separateur === ';', { n: pPt.length, sep: pPt.separateur });
+
+    // ligne de titre avant l'en-tête
+    const CSV_TITRE = 'Export des réservations — atelierduweb.be\r\n' + CSV;
+    const pTitre = parserExportMecBookings(CSV_TITRE);
+    verifie('ligne de titre avant l\'en-tête : ignorée, 6 lignes lues', pTitre.length === 6 && pTitre[0].event_title.includes('Transférer'), pTitre.length);
+
+    // en-têtes ANGLAIS avec colonne Event ID → utilisé directement (pas besoin du titre)
+    const CSV_EN = 'ID;Event;Event ID;Start Date;Order Date;Name;Email;Confirmation;Type\r\n' +
+        '77001;Titre bidon;11285;1/20/27 9:29;12/10/26 23:34;Jean Dupont;jean.dupont@test.be;Confirmed;booking\r\n';
+    const pEn = parserExportMecBookings(CSV_EN);
+    verifie('en-têtes EN + « Event ID » : event_id direct 11285, statut CONFIRMED', pEn.length === 1 && pEn[0].event_id_direct === '11285' && pEn[0].status === 'CONFIRMED' && pEn[0].email === 'jean.dupont@test.be', pEn[0]);
+    const rapEn = importerBookingsCsv(db, CSV_EN, { appliquer: false, notifier });
+    verifie('import EN : event_id 11285 résolu SANS matching de titre (colonne Event ID)', rapEn.nonResolus.length === 0, rapEn.nonResolus);
+
+    // encodage Windows-1252 (Excel « CSV » FR) : lireCsvFichier sniffe
+    const latin1 = Buffer.from('ID;Événement;Nom;Email;Confirmation;Type\r\n1;Atelier à gogo;Jean;jean@x.be;Confirmé;booking\r\n', 'latin1');
+    const fTmp = path.join(require('os').tmpdir(), 'import-latin1-test.csv');
+    fs.writeFileSync(fTmp, latin1);
+    const lu = lireCsvFichier(fTmp);
+    verifie('fichier Latin-1252 : accents décodés (Événement lisible)', lu.includes('Événement') && !lu.includes('Ã'), lu.slice(0, 40));
+    const pL = parserExportMecBookings(lu);
+    verifie('CSV latin-1 parsé : 1 ligne, event_title « Atelier à gogo »', pL.length === 1 && pL[0].event_title === 'Atelier à gogo', pL[0] && pL[0].event_title);
+
+    // erreur diagnostique : liste les colonnes détectées
+    let msgErr = '';
+    try { parserExportMecBookings('Foo;Bar;Baz;Qux;Quux\r\n1;2;3;4;5\r\n'); } catch (e) { msgErr = e.message; }
+    verifie('erreur lisible : colonnes détectées + séparateur affichés', msgErr.includes("colonne 'ID' introuvable") && msgErr.includes('Foo | Bar | Baz | Qux | Quux') && msgErr.includes('";"'), msgErr.slice(0, 160));
+
     console.log(`\n🏁 M13 : ${ok}/${tout} tests OK`);
 } catch (e) {
     console.log('❌ EXCEPTION', e);

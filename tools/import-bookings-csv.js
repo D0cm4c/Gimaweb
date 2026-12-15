@@ -24,7 +24,7 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { importerBookingsCsv } from '../server/import-bookings.js';
+import { importerBookingsCsv, lireCsvFichier } from '../server/import-bookings.js';
 
 const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
@@ -41,7 +41,7 @@ if (!argDb || !argCsv) {
 if (!fs.existsSync(DB_PATH)) { console.error(`Base introuvable : ${DB_PATH}`); process.exit(1); }
 if (!fs.existsSync(argCsv)) { console.error(`CSV introuvable : ${argCsv}`); process.exit(1); }
 
-const texte = fs.readFileSync(argCsv, 'utf8');
+const texte = lireCsvFichier(argCsv); // v1.6.16 : sniff UTF-8 strict, sinon Windows-1252 (Excel FR)
 const db = new Database(DB_PATH, { readonly: !APPLY });
 const notifier = (type, message) => console.log(`  [notif:${type}] ${message}`);
 

@@ -714,3 +714,16 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - **Fix perf** (`server/mec.js`) : `poolConcurrence()` (pool de 6, timeout 8 s/appel) pour les appels par événement de l'API MEC. Mesuré (m14, mock ralenti) : 30 événements en **3,9 s** au lieu de ~18 s séquentiel, max de concurrence = 6.
 - Aucun changement frontend : la liste se charge instantanément, le 🔄 reste pour forcer.
 - Test m14 : **11/11** (parallélisme + bornes, GET < 700 ms avec header, synchro arrière-plan terminée 30/30, POST sync 200). Suite m0…m14 verte, lint 0 erreur.
+
+## v1.6.16 — import CSV des réservations : parseur durci (vrais exports Excel FR)
+
+- **Symptôme** : « CSV illisible : colonne 'ID' introuvable » sur un vrai export (l'exemple uploadé passait, le fichier réel à 215 lignes non).
+- **Causes gérées** (`server/import-bookings.js`) :
+  - **séparateur détecté automatiquement** (`,`, `;`, tab, `|` — compté hors guillemets, pénalité d'incohérence) : les exports Excel FR en `;` passaient en « 1 colonne » ;
+  - **encodage sniffé** (`lireCsvFichier` : UTF-8 strict, sinon Windows-1252 — les « CSV » Excel FR) ;
+  - **ligne d'en-tête détectée** (1re ligne ≥ 5 colonnes : saute une éventuelle ligne de titre) ;
+  - **alias FR/EN** des colonnes (Événement/Event, Date de commande/Order Date, Confirmation/Status…) ;
+  - **colonne « Event ID »** utilisée directement si présente (plus besoin du matching par titre) ;
+  - **erreur diagnostique** : liste les colonnes telles qu'écrites + séparateur détecté, et le rapport expose `separateur`/`colonnes`.
+- CLI `tools/import-bookings-csv.js` lit via `lireCsvFichier` (sniff d'encodage).
+- Test m13 étendu : **42/42** (séparateur `;`, ligne de titre, en-têtes EN + Event ID, fichier Latin-1252, message d'erreur avec colonnes). Suite m0…m14 verte, lint 0 erreur.
