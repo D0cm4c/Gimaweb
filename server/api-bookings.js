@@ -6,7 +6,7 @@ import express from 'express';
 import crypto from 'crypto';
 import { chiffrerSecret, dechiffrerSecret } from './secrets.js';
 // v1.6.14 : noyau bookings partagé avec l'import CSV manuel (bookings-core.js)
-import { nouvelId, creerMatcherMembre, inscrireDuBooking, appliquerUpsert, appliquerMiroir, autoTraiterCertains } from './bookings-core.js';
+import { nouvelId, creerMatcherMembre, inscrireDuBooking, appliquerUpsert, appliquerMiroir, autoTraiterCertains , remplirChampsVidesMembre } from './bookings-core.js';
 import { importerBookingsCsv } from './import-bookings.js';
 
 export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () => null, sessionValide = () => false } = {}) => {
@@ -190,6 +190,9 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
                 }
                 db.prepare('UPDATE bookings_remote SET processed = 1, processed_action = ?, processed_at = ?, local_member_id = ? WHERE id = ?')
                     .run('linked', new Date().toISOString(), memberId, b.id);
+                // v1.6.18 : champs perso du formulaire MEC (import CSV) → champs vides du membre
+                const maj = remplirChampsVidesMembre(db, memberId, b.details);
+                if (maj.remplis) notifier('member_updated', `📋 Fiche de ${m.first_name} ${m.last_name} complétée depuis le formulaire (${maj.remplis} champ${maj.remplis > 1 ? 's' : ''}).`, 'info', { booking: b.id, member: memberId });
                 notifier('auto_link', `🔗 ${m.first_name} ${m.last_name} rattaché·e à « ${form.title} » (validation manuelle).`, 'success', { booking: b.id, member: memberId });
                 return form;
             })();
@@ -203,6 +206,8 @@ export const creerApiBookings = (db, { notifier = () => {}, prochainNumero = () 
                 const mid = nouvelId('mb');
                 db.prepare('INSERT INTO members (id, first_name, last_name, email, start_date, member_no) VALUES (?, ?, ?, ?, ?, ?)')
                     .run(mid, b.first_name || '', b.last_name || '', b.email || '', (b.booked_at || '').slice(0, 10), num);
+                // v1.6.18 : champs perso du formulaire MEC (import CSV) → nouveau membre
+                remplirChampsVidesMembre(db, mid, b.details);
                 const form = inscrireDuBooking(db, b, mid);
                 db.prepare('UPDATE bookings_remote SET processed = 1, processed_action = ?, processed_at = ?, local_member_id = ? WHERE id = ?')
                     .run('created', new Date().toISOString(), mid, b.id);

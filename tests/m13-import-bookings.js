@@ -177,6 +177,69 @@ try {
     const e8 = db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('90008').event_id;
     verifie('import apply : 90006 (05/01/27) → 11170, 90007 (05/10/26) → 10782, 90008 (15/06/27) → non résolu', e6 === '11170' && e7 === '10782' && e8 === '' && rapD.nonResolus.length === 1 && rapD.nonResolus[0].id === '90008', { e6, e7, e8, nr: rapD.nonResolus });
 
+    // ---- 7. v1.6.18 : champs perso du formulaire (reg) → details + fiche membre + doublons ----
+    const core = await import('../server/bookings-core.js');
+    const { ageDepuisNaissance, appliquerUpsert } = core;
+    const ligneReg = (o) => {
+        const r = new Array(32).fill('');
+        r[0] = o.id; r[1] = o.event; r[2] = o.debut || ''; r[5] = o.commande || '';
+        r[11] = o.nom || ''; r[12] = o.email || ''; r[14] = o.confirmation || 'Confirmé';
+        r[21] = o.membre || ''; r[22] = o.naissance || ''; r[23] = o.adresse || '';
+        r[24] = o.cp || ''; r[25] = o.tel || ''; r[26] = o.genre || ''; r[27] = o.statut || '';
+        r[31] = 'booking';
+        return r.map((v) => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(',');
+    };
+    // ligne fidèle à la capture réelle (ID 10745 : De Weerdt Vanessa, 29/08/1971, 8 Avenue Ducpétiaux, 1060, 479516402, F, CPAS)
+    const CSV_REG = [HEADER,
+        ligneReg({ id: '91001', event: 'Transférer et classer vos photos !', debut: '1/20/27 9:29', commande: '12/10/26 23:34', nom: 'Jean Dupont', email: 'jean.dupont@test.be', membre: 'ADW-1234', naissance: '29/08/1971', adresse: '8 Avenue Ducpétiaux Saint-Gilles', cp: '1060', tel: '479516402', genre: 'F', statut: 'CPAS' }),
+        ligneReg({ id: '91002', event: 'Transférer et classer vos photos !', debut: '1/20/27 9:29', commande: '12/11/26 8:02', nom: 'Marie Martin', email: 'marie.martin@test.be', membre: 'ADW-777', naissance: '-', adresse: '---', cp: '', tel: '', genre: '', statut: '' })
+    ].join('\r\n');
+    const pReg = parserExportMecBookings(CSV_REG);
+    verifie('reg : ligne type capture réelle → naissance/adresse/cp/tel/genre/statut lus', pReg[0].reg.naissance === '29/08/1971' && pReg[0].reg.adresse === '8 Avenue Ducpétiaux Saint-Gilles' && pReg[0].reg.cp === '1060' && pReg[0].reg.tel === '479516402' && pReg[0].reg.genre === 'F' && pReg[0].reg.statut === 'CPAS', pReg[0].reg);
+    verifie('reg : placeholders -/--- → champs vides', Object.values(pReg[1].reg).every((v) => v === ''), pReg[1].reg);
+    verifie('reg : la colonne « Statut » du bloc perso n\'est PAS prise pour la confirmation', pReg[0].status === 'CONFIRMED' && pReg[1].status === 'CONFIRMED', [pReg[0].status, pReg[1].status]);
+
+    // m1 a déjà un téléphone renseigné → 1er import : PAS d'écrasement
+    db.prepare("UPDATE members SET phone = '0499/000 000' WHERE id = 'm1'").run();
+    const rapR = importerBookingsCsv(db, CSV_REG, { appliquer: true, notifier });
+    const det1 = JSON.parse(db.prepare('SELECT details FROM bookings_remote WHERE id = ?').get('91001').details);
+    verifie('details persistés en JSON (evenement + date_occ + reg)', det1.evenement.includes('Transférer') && det1.date_occ === '2027-01-20' && det1.reg && det1.reg.statut === 'CPAS' && det1.reg.naissance === '29/08/1971', det1);
+    const m1 = db.prepare('SELECT * FROM members WHERE id = ?').get('m1');
+    verifie('auto-link 91001 → m1 (n° membre) + champs vides remplis depuis le formulaire (âge depuis naissance, adresse, CP, genre, statut)', m1.age === ageDepuisNaissance('29/08/1971') && m1.address === '8 Avenue Ducpétiaux Saint-Gilles' && m1.postal_code === '1060' && m1.gender === 'F' && m1.social_status === 'cpas', m1);
+    verifie('1er import : téléphone EXISTANT conservé (jamais d\'écrasement à la 1re liaison)', m1.phone === '0499/000 000', m1.phone);
+    verifie('rapport : champsMembresRemplis compté (>=5)', (rapR.champsMembresRemplis || 0) >= 5, rapR.champsMembresRemplis);
+    const det2 = JSON.parse(db.prepare('SELECT details FROM bookings_remote WHERE id = ?').get('91002').details);
+    verifie('placeholders → details SANS bloc reg (pas de reg vide)', !det2.reg, det2);
+
+    // ré-import du MÊME id, téléphone changé dans le CSV → doublon → MAJ du membre
+    const CSV_REG2 = [HEADER, ligneReg({ id: '91001', event: 'Transférer et classer vos photos !', debut: '1/20/27 9:29', commande: '12/10/26 23:34', nom: 'Jean Dupont', email: 'jean.dupont@test.be', membre: 'ADW-1234', naissance: '29/08/1971', adresse: '8 Avenue Ducpétiaux Saint-Gilles', cp: '1060', tel: '0479516402', genre: 'F', statut: 'CPAS' })].join('\r\n');
+    const rapR2 = importerBookingsCsv(db, CSV_REG2, { appliquer: true, notifier });
+    const m1b = db.prepare('SELECT * FROM members WHERE id = ?').get('m1');
+    verifie('DOUBLON (ré-import même ID) : maj=1 et téléphone MIS À JOUR depuis le CSV', rapR2.maj === 1 && m1b.phone === '0479516402' && (rapR2.champsMembresMaj || 0) >= 1, { maj: rapR2.maj, majChamps: rapR2.champsMembresMaj, phone: m1b.phone });
+
+    // COALESCE : un upsert SANS details (ex. pull plugin) ne les efface pas
+    appliquerUpsert(db, [{ id: '91001', event_id: '11285', member_no: 1234, first_name: 'Jean', last_name: 'Dupont', email: 'jean.dupont@test.be', booked_at: '2026-12-10 23:34:00', status: 'CONFIRMED' }]);
+    verifie('upsert sans details → details CONSERVÉS (COALESCE)', !!db.prepare('SELECT details FROM bookings_remote WHERE id = ?').get('91001').details);
+
+    // déplacement d'inscription : 91003 d'abord résolu sur f3 (2026), ré-importé avec la date 2027 → f2
+    db.prepare("INSERT INTO members (id, first_name, last_name, email, member_no, start_date) VALUES ('m3', 'Luc', 'Test', 'luc@test.be', 555, '2022-01-01')").run();
+    const CSV_A = [HEADER, ligneReg({ id: '91003', event: 'Je débute en informatique', debut: '05/10/26 9:30', commande: '09/01/26 10:00', nom: 'Luc Test', email: 'luc@test.be', membre: 'ADW-555' })].join('\r\n');
+    importerBookingsCsv(db, CSV_A, { appliquer: true, notifier });
+    verifie('91003 d\'abord résolu 10782 (f3) et inscrit à f3', db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91003').event_id === '10782' && !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f3', 'm3'));
+    const CSV_B = [HEADER, ligneReg({ id: '91003', event: 'Je débute en informatique', debut: '05/01/27 9:30', commande: '09/01/26 10:00', nom: 'Luc Test', email: 'luc@test.be', membre: 'ADW-555' })].join('\r\n');
+    const rapM = importerBookingsCsv(db, CSV_B, { appliquer: true, notifier });
+    verifie('ré-import 91003 (autre date) → event_id 11170 + inscription DÉPLACÉE f3→f2 (inscriptionsDeplacees=1)', rapM.inscriptionsDeplacees === 1 && db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91003').event_id === '11170' && !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f2', 'm3') && !db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f3', 'm3'), { depl: rapM.inscriptionsDeplacees });
+
+    // résa ignorée (formation inconnue) que le ré-import résout → reprise dans la file puis auto-liée
+    const CSV_IGN = [HEADER, ligneReg({ id: '91004', event: 'Titre Inconnu X', debut: '1/20/27 9:29', commande: '12/10/26 23:34', nom: 'Jean Dupont', email: 'jean.dupont@test.be', membre: 'ADW-1234' })].join('\r\n');
+    importerBookingsCsv(db, CSV_IGN, { appliquer: true, notifier });
+    const bIgn = db.prepare('SELECT * FROM bookings_remote WHERE id = ?').get('91004');
+    verifie('91004 titre inconnu + match certain → ignoré (formation inconnue)', bIgn.processed === 1 && bIgn.processed_action === 'ignored', { p: bIgn.processed, a: bIgn.processed_action });
+    const CSV_IGN2 = [HEADER, ligneReg({ id: '91004', event: 'Transférer et classer vos photos !', debut: '1/20/27 9:29', commande: '12/10/26 23:34', nom: 'Jean Dupont', email: 'jean.dupont@test.be', membre: 'ADW-1234' })].join('\r\n');
+    const rapIgn = importerBookingsCsv(db, CSV_IGN2, { appliquer: true, notifier });
+    const bIgn2 = db.prepare('SELECT * FROM bookings_remote WHERE id = ?').get('91004');
+    verifie('ré-import 91004 titre connu → reprisIgnores=1 + auto-rattachement + inscrit à f1', rapIgn.reprisIgnores === 1 && bIgn2.processed === 1 && bIgn2.processed_action === 'auto_linked' && !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm1'), { repris: rapIgn.reprisIgnores, a: bIgn2.processed_action });
+
     console.log(`\n🏁 M13 : ${ok}/${tout} tests OK`);
 } catch (e) {
     console.log('❌ EXCEPTION', e);

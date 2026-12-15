@@ -126,7 +126,8 @@ CREATE TABLE IF NOT EXISTS bookings_remote (
     processed INTEGER DEFAULT 0,
     processed_action TEXT,                  -- linked | created | ignored | auto_linked
     processed_at TEXT,
-    local_member_id TEXT
+    local_member_id TEXT,
+    details TEXT                            -- v1.6.18 : JSON import CSV (titre/date événement + champs perso du formulaire MEC)
 );
 CREATE INDEX IF NOT EXISTS idx_booking_unprocessed ON bookings_remote(processed, booked_at);
 

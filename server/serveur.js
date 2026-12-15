@@ -64,6 +64,11 @@ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_locations_calendar_uid ON locatio
 const mecAvailCol = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('formations') WHERE name = 'mec_availability'").get();
 if (mecAvailCol.n === 0) db.exec('ALTER TABLE formations ADD COLUMN mec_availability TEXT;');
 
+// Migration v1.6.18 : bookings_remote.details (JSON : titre/date de l'événement + champs perso
+// du formulaire MEC lus dans l'export CSV) — colonne d'abord, JAMAIS d'index ici.
+const brDetailsCol = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('bookings_remote') WHERE name = 'details'").get();
+if (brDetailsCol.n === 0) db.exec('ALTER TABLE bookings_remote ADD COLUMN details TEXT;');
+
 // Migration M5c : visits.member_id devient nullable (visites anonymes) sur les bases existantes
 const memberIdNullable = db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('visits') WHERE name = 'member_id' AND [notnull] = 0").get();
 if (memberIdNullable.n === 0) {

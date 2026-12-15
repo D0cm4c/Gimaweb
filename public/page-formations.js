@@ -325,31 +325,89 @@
         var csvBtn = document.getElementById('bookingsCsvBtn');
         var csvFile = document.getElementById('bookingsCsvFile');
         var csvStatus = document.getElementById('bookingsCsvStatus');
+        var csvReport = document.getElementById('bookingsCsvReport');
+        var csvConfirmRow = document.getElementById('bookingsCsvConfirmRow');
+        var csvConfirmBtn = document.getElementById('bookingsCsvConfirmBtn');
+        var csvCancelBtn = document.getElementById('bookingsCsvCancelBtn');
+        var csvPending = null; // texte du fichier en attente de confirmation
+        var csvRenv = function (h) { return window.ADWEscape ? window.ADWEscape.html(h) : h; };
+        function csvHideReport() {
+            if (csvReport) { csvReport.style.display = 'none'; csvReport.innerHTML = ''; }
+            if (csvConfirmRow) csvConfirmRow.style.display = 'none';
+            csvPending = null;
+        }
+        function csvShowReport(res, name) {
+            if (!csvReport) return;
+            var h = '<div class="form-hint" style="margin-bottom:.3rem;"><strong>' + csvRenv(name) + '</strong> \u2014 ' + (res.lus || 0) + ' ligne(s) lue(s), ' +
+                (res.lignesUtiles || 0) + ' utile(s)' + ((res.doublonsFichier || 0) ? ', ' + res.doublonsFichier + ' doublon(s) dans le fichier' : '') +
+                ', s\u00e9parateur ' + csvRenv(JSON.stringify(res.separateur || '')) + ', ' + (res.colonnes || 0) + ' colonne(s)</div>';
+            h += '<div style="margin-bottom:.3rem;">' +
+                '<span class="badge" style="background:#16a34a;color:#fff;">' + (res.ajoutes || 0) + ' \u00e0 ajouter</span> ' +
+                '<span class="badge" style="background:#b45309;color:#fff;">' + (res.maj || 0) + ' d\u00e9j\u00e0 connues (maj, pas de doublon)</span>' +
+                ((res.autoLies || 0) ? ' <span class="badge">' + res.autoLies + ' rattachement(s) auto</span>' : '') +
+                ((res.nonResolus || []).length ? ' <span class="badge" style="background:#dc2626;color:#fff;">' + res.nonResolus.length + ' \u00e9v\u00e9nement(s) non r\u00e9solu(s)</span>' : '') +
+                '</div>';
+            if (res.nonResolus && res.nonResolus.length) {
+                h += '<div class="form-hint" style="color:#b45309;">\u26a0\ufe0f non r\u00e9solus : ' +
+                    res.nonResolus.slice(0, 10).map(function (n) { return '\u00ab ' + csvRenv(n.evenement) + ' \u00bb' + (n.date ? ' (' + csvRenv(n.date) + ')' : ''); }).join(' \u00b7 ') +
+                    (res.nonResolus.length > 10 ? ' \u2026(+' + (res.nonResolus.length - 10) + ')' : '') + '</div>';
+            }
+            if (res.avertissements && res.avertissements.length) {
+                h += '<div class="form-hint">\u26a0\ufe0f avertissements : ' + res.avertissements.slice(0, 5).map(function (a) { return '#' + csvRenv(a.id) + ' ' + csvRenv(a.champ) + '=' + csvRenv(a.valeur); }).join(' \u00b7 ') + '</div>';
+            }
+            h += '<div class="form-hint">\ud83d\udccb Les champs du formulaire (naissance, adresse, CP, t\u00e9l, genre, statut) remplissent les champs vides des membres rattach\u00e9s ; en cas de doublon (r\u00e9-import), ils mettent la fiche \u00e0 jour, et l\u2019inscription est d\u00e9plac\u00e9e si la date r\u00e9sout une autre formation.</div>';
+            csvReport.innerHTML = h;
+            csvReport.style.display = 'block';
+            if (csvConfirmRow) csvConfirmRow.style.display = 'flex';
+        }
         if (csvBtn && csvFile) csvBtn.addEventListener('click', function () { csvFile.click(); });
         if (csvFile) csvFile.addEventListener('change', function () {
             var f = csvFile.files && csvFile.files[0];
             if (!f) return;
             csvBtn.disabled = true;
-            csvBtn.textContent = '⏳ Import…';
+            csvBtn.textContent = '\u23f3 Analyse\u2026';
             if (csvStatus) csvStatus.textContent = '';
+            csvHideReport();
             var reader = new FileReader();
             reader.onload = function () {
-                window.ADWDatabase.importBookingsCsv(String(reader.result)).then(function (res) {
-                    if (csvStatus) csvStatus.textContent = '📥 ' + (res.lus || 0) + ' lue(s) — ' + (res.ajoutes || 0) + ' ajoutée(s), ' +
-                        (res.maj || 0) + ' déjà connue(s) (maj, pas de doublon)' +
-                        ((res.autoLies || 0) ? ', ' + res.autoLies + ' rattachement(s) auto' : '') +
-                        ((res.nonResolus || []).length ? ', ⚠️ ' + res.nonResolus.length + ' événement(s) non résolu(s)' : '') + '.';
-                    renderBookingsQueue();
+                csvPending = String(reader.result);
+                // v1.6.18 : DRY-RUN d'abord \u2192 rapport + confirmation explicite avant tout upload
+                window.ADWDatabase.importBookingsCsv(csvPending, true).then(function (res) {
+                    csvShowReport(res, f.name);
+                    if (csvStatus) csvStatus.textContent = '\u26a0\ufe0f dry-run : aucun changement \u00e9crit \u2014 confirme pour importer.';
                 }).catch(function (err) {
-                    if (csvStatus) csvStatus.textContent = '⚠️ ' + (err && err.message ? err.message : 'import impossible');
+                    if (csvStatus) csvStatus.textContent = '\u26a0\ufe0f ' + (err && err.message ? err.message : 'import impossible');
                 }).finally(function () {
                     csvBtn.disabled = false;
-                    csvBtn.textContent = '📥 Importer un export CSV…';
+                    csvBtn.textContent = '\ud83d\udce5 Importer un export CSV\u2026';
                     csvFile.value = '';
                 });
             };
             reader.readAsText(f);
         });
+        if (csvConfirmBtn) csvConfirmBtn.addEventListener('click', function () {
+            if (!csvPending) return;
+            if (!window.confirm("Confirmer l'import de ce fichier CSV dans Gimaweb ?")) return;
+            csvConfirmBtn.disabled = true;
+            csvConfirmBtn.textContent = '\u23f3 Import\u2026';
+            if (csvStatus) csvStatus.textContent = '';
+            window.ADWDatabase.importBookingsCsv(csvPending, false).then(function (res) {
+                if (csvStatus) csvStatus.textContent = '\ud83d\udce5 ' + (res.lus || 0) + ' lue(s) \u2014 ' + (res.ajoutes || 0) + ' ajout\u00e9e(s), ' + (res.maj || 0) + ' maj (pas de doublon)' +
+                    ((res.autoLies || 0) ? ', ' + res.autoLies + ' rattachement(s) auto' : '') +
+                    ((res.champsMembresRemplis || 0) ? ', ' + res.champsMembresRemplis + ' champ(s) membre rempli(s)' : '') +
+                    ((res.champsMembresMaj || 0) ? ', ' + res.champsMembresMaj + ' champ(s) membre mis \u00e0 jour' : '') +
+                    ((res.inscriptionsDeplacees || 0) ? ', ' + res.inscriptionsDeplacees + ' inscription(s) d\u00e9plac\u00e9e(s)' : '') +
+                    ((res.nonResolus || []).length ? ', \u26a0\ufe0f ' + res.nonResolus.length + ' non r\u00e9solu(s)' : '') + '.';
+                renderBookingsQueue();
+                csvHideReport();
+            }).catch(function (err) {
+                if (csvStatus) csvStatus.textContent = '\u26a0\ufe0f ' + (err && err.message ? err.message : 'import impossible');
+            }).finally(function () {
+                csvConfirmBtn.disabled = false;
+                csvConfirmBtn.textContent = '\u2705 Confirmer l\'import';
+            });
+        });
+        if (csvCancelBtn) csvCancelBtn.addEventListener('click', function () { csvHideReport(); if (csvStatus) csvStatus.textContent = 'Import annul\u00e9 (dry-run seulement).'; });
 
         // Bouton « 🔄 Actualiser » : relance la synchro serveur (API MEC → base unique)
         // puis re-rend la page (v1.5.15 — le listener avait été perdu à la migration M5).
@@ -449,7 +507,24 @@
                     var head = '<div style="flex:1;min-width:0;"><strong>' + renvEM((b.last_name || '').toUpperCase() + ' ' + (b.first_name || '')) + '</strong>' +
                         (b.member_no ? ' <span class="member-no">#' + renvEM(b.member_no) + '</span>' : '') +
                         '<div class="form-hint">' + renvEM(b.email || "pas d'email") + ' · 🎓 ' + renvEM(bookingCardLabel(b.event_id)) +
-                        ' · ' + renvEM((b.booked_at || '').slice(0, 10)) + (b.status ? ' · ' + renvEM(b.status) : '') + '</div></div>';
+                        ' · ' + renvEM((b.booked_at || '').slice(0, 10)) + (b.status ? ' · ' + renvEM(b.status) : '') + '</div>';
+                    // v1.6.18 : infos lues dans l'export CSV (bookings_remote.details)
+                    var det = null;
+                    try { det = b.details ? JSON.parse(b.details) : null; } catch (e) { det = null; }
+                    if (!b.event_id && det && det.evenement) {
+                        head += '<div class="form-hint" style="color:#b45309;">\u26a0\ufe0f \u00e9v\u00e9nement non r\u00e9solu : \u00ab ' + renvEM(det.evenement) + ' \u00bb' + (det.date_occ ? ' (' + renvEM(det.date_occ) + ')' : '') + '</div>';
+                    }
+                    if (det && det.reg) {
+                        var rp = [];
+                        if (det.reg.naissance) rp.push('n\u00e9\u00b7e le ' + det.reg.naissance);
+                        if (det.reg.genre) rp.push('genre ' + det.reg.genre);
+                        if (det.reg.statut) rp.push(det.reg.statut);
+                        if (det.reg.cp) rp.push('CP ' + det.reg.cp);
+                        if (det.reg.tel) rp.push('t\u00e9l ' + det.reg.tel);
+                        if (det.reg.adresse) rp.push(det.reg.adresse);
+                        if (rp.length) head += '<div class="form-hint">\ud83d\udccb formulaire : ' + renvEM(rp.join(' \u00b7 ')) + '</div>';
+                    }
+                    head += '</div>';
                     if (match.candidates && match.candidates.length) {
                         li.innerHTML = head + '<div class="bk-actions" data-bid="' + renvEM(b.id) + '"></div>';
                     } else {

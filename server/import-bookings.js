@@ -18,7 +18,8 @@
 import fs from 'fs';
 import { TextDecoder } from 'util'; // global Node 22, importé pour le lint
 import { normaliserTitre } from './api-formations.js';
-import { appliquerUpsert, appliquerMiroir, autoTraiterCertains } from './bookings-core.js';
+import { appliquerUpsert, appliquerMiroir, autoTraiterCertains, inscrireDuBooking, remplirChampsVidesMembre, datesPossibles } from './bookings-core.js';
+export { datesPossibles }; // ré-exporté : les tests m13 l'importent d'ici
 
 // ---- Parseur CSV zéro-dep (BOM, guillemets, CRLF, séparateur auto) ----
 // v1.6.16 : les exports Excel FR utilisent souvent « ; » (voire une ligne de titre
@@ -90,24 +91,6 @@ function parseDateUs(v) {
     return { date: `${year}-${p2(month)}-${p2(day)}`, time: `${p2(Number(h))}:${mi}` };
 }
 
-// v1.6.17 : une date « 05/01/27 » est ambiguë (M/D américain de l'export MEC « 1/20/27 »
-// vs D/M français d'Excel « 05/01/2027 »). On renvoie LES DEUX interprétations quand les
-// deux sont valides ; la résolution d'événement essaiera chacune contre les dates des formations.
-export function datesPossibles(v) {
-    const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s+(\d{1,2})[:hH](\d{2})/);
-    if (!m) return [];
-    const a = Number(m[1]), b = Number(m[2]);
-    let year = Number(m[3]); if (year < 100) year += 2000;
-    const p2 = (n) => String(n).padStart(2, '0');
-    const mk = (mo, jo) => (mo >= 1 && mo <= 12 && jo >= 1 && jo <= 31) ? `${year}-${p2(mo)}-${p2(jo)}` : null;
-    const md = mk(a, b); // lecture M/D (format vu sur l'export MEC : « 1/20/27 » = 20 janv.)
-    const dm = mk(b, a); // lecture D/M (Excel FR)
-    const out = [];
-    if (md) out.push(md);
-    if (dm && dm !== md) out.push(dm);
-    return out;
-}
-
 const mapStatutCsv = (s) => {
     const n = normHeader(s);
     if (!n) return 'CONFIRMED';
@@ -121,6 +104,25 @@ const mapStatutCsv = (s) => {
 // v1.6.16 : en-tête détecté (1re ligne d'au moins 5 colonnes — saute une éventuelle ligne
 // de titre), alias FR/EN, colonne « Event ID » utilisée directement si présente (sinon
 // résolution par titre + date d'occurrence). L'erreur liste les colonnes détectées.
+// v1.6.18 : champs perso du participant remplis dans le formulaire MEC du site
+// (bloc « reg » de l'export) — exploités pour pré-remplir/mettre à jour la fiche membre.
+// /!\ 'status'/'statut' ambigu : la colonne Confirmation est prise par ALIAS.conf,
+// on exclut son index pour le statut social. Les placeholders '-'/'---' = vide.
+const ALIAS_REG = {
+    naissance: ['date de naissance', 'birthdate', 'birth date', 'date naissance', 'dob'],
+    adresse: ['adresse postale', 'adresse', 'address', 'rue', 'street'],
+    cp: ['code postal', 'postal code', 'zip', 'cp'],
+    tel: ['telephone', 'tel', 'phone', 'gsm', 'mobile', 'portable'],
+    genre: ['genre', 'sexe', 'gender'],
+    statut: ['statut', 'statut social', 'social status', 'situation']
+};
+const PLACEHOLDER = /^\s*-{1,}\s*$/;
+const valReg = (r, i) => {
+    if (i < 0) return '';
+    const v = String(r[i] ?? '').trim();
+    return PLACEHOLDER.test(v) ? '' : v;
+};
+
 const ALIAS = {
     event: ['evenement', 'event', 'titre', 'title'],
     eventId: ['event id', 'event_id', 'id event', 'id evenement', 'id de l evenement'],
@@ -156,9 +158,17 @@ export function parserExportMecBookings(texte) {
     const iCommande = col(ALIAS.commande);
     const iNom = col(ALIAS.nom);
     const iEmail = header.findIndex((h) => ALIAS.email.includes(h)); // 1re colonne email = acheteur
-    const iConf = col(ALIAS.conf);
+    // v1.6.18 : 'confirmation'/'status' prioritaires ; 'statut' en repli SEULEMENT si rien d'autre
+    // (sinon la colonne « Statut » du bloc perso serait prise pour la confirmation)
+    let iConf = header.findIndex((h) => ['confirmation', 'status'].includes(h));
+    if (iConf < 0) iConf = header.findIndex((h) => h === 'statut');
     const iMembre = header.findIndex((h) => /membre/.test(h));
     const iType = col(ALIAS.type);
+    // v1.6.18 : index des champs perso (en excluant la colonne Confirmation pour 'statut')
+    const iReg = {};
+    for (const k of Object.keys(ALIAS_REG)) {
+        iReg[k] = header.findIndex((h, i) => ALIAS_REG[k].includes(h) && i !== iConf);
+    }
     const out = [];
     for (const r of rows.slice(hi + 1)) {
         const id = String(r[iID] || '').trim();
@@ -184,7 +194,15 @@ export function parserExportMecBookings(texte) {
             last_name: parts.join(' '),
             email: iEmail >= 0 ? String(r[iEmail] || '').trim() : '',
             booked_at: commande ? `${commande.date} ${commande.time}:00` : (debut ? `${debut.date} ${debut.time}:00` : ''),
-            status: mapStatutCsv(iConf >= 0 ? r[iConf] : '')
+            status: mapStatutCsv(iConf >= 0 ? r[iConf] : ''),
+            reg: {
+                naissance: valReg(r, iReg.naissance),
+                adresse: valReg(r, iReg.adresse),
+                cp: valReg(r, iReg.cp),
+                tel: valReg(r, iReg.tel),
+                genre: valReg(r, iReg.genre),
+                statut: valReg(r, iReg.statut)
+            }
         });
     }
     out.separateur = sep;
@@ -262,16 +280,31 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
         vus.add(l.id);
         const event_id = l.event_id_direct || resoudreEventId(db, l); // v1.6.16 : colonne Event ID du CSV prioritaire
         if (l.member_no_brut) avertissements.push({ id: l.id, champ: 'member_no', valeur: l.member_no_brut, raison: 'format non reconnu (garde v1.6.8) — matching email/nom' });
+        // v1.6.18 : details = JSON persisté en bookings_remote.details (titre/date + champs perso)
+        const regVide = Object.values(l.reg || {}).every((v) => !v);
+        const details = JSON.stringify({
+            evenement: l.event_title, date_occ: l.date_occ, dates_occ: l.dates_occ,
+            ...(regVide ? {} : { reg: Object.fromEntries(Object.entries(l.reg).filter(([, v]) => v)) })
+        });
         bookings.push({
             id: l.id, event_id: event_id || '', _resolu: Boolean(event_id), event_title: l.event_title, date_occ: l.date_occ,
             member_no: l.member_no, first_name: l.first_name, last_name: l.last_name,
-            email: l.email, booked_at: l.booked_at, status: l.status
+            email: l.email, booked_at: l.booked_at, status: l.status, details
         });
     }
     const nonResolus = bookings.filter((b) => !b._resolu).map((b) => ({ id: b.id, evenement: b.event_title, date: b.date_occ }));
-    const existants = new Set();
-    const req = db.prepare('SELECT id FROM bookings_remote WHERE id = ?');
-    for (const b of bookings) if (req.get(String(b.id))) existants.add(String(b.id));
+    // v1.6.18 : snapshot des résa DÉJÀ en base (doublons de ce ré-import) AVANT upsert
+    const anciens = new Map();
+    const req = db.prepare('SELECT id, event_id, local_member_id, processed_action FROM bookings_remote WHERE id = ?');
+    for (const b of bookings) {
+        const old = req.get(String(b.id));
+        if (old) {
+            anciens.set(String(b.id), old);
+            // un re-import non résolu ne doit JAMAIS effacer un event_id déjà résolu
+            if (!b.event_id && old.event_id) b.event_id = old.event_id;
+        }
+    }
+    const existants = new Set(anciens.keys());
     const rapport = {
         lus: lignes.length, lignesUtiles: bookings.length, doublonsFichier,
         separateur: lignes.separateur, colonnes: Array.isArray(lignes.header) ? lignes.header.length : 0,
@@ -280,11 +313,42 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
     };
     if (!appliquer) return rapport;
     const { ajoutes, misAJour } = appliquerUpsert(db, bookings.map(({ _resolu, event_title, date_occ, ...b }) => b));
-    const auto = autoTraiterCertains(db, notifier, [...vus]);
+    // v1.6.18 : doublons (résa déjà en base) → on met AUSSI à jour le membre et l'inscription :
+    let champsRemplis = 0, champsMaj = 0, inscriptionsDeplacees = 0, reprisIgnores = 0;
+    for (const b of bookings) {
+        const old = anciens.get(String(b.id));
+        if (!old) continue;
+        if (old.local_member_id) {
+            // l'event_id résolu a changé (meilleure résolution par date) → on DÉPLACE l'inscription
+            if (old.event_id && String(b.event_id || '') && old.event_id !== String(b.event_id)) {
+                const oldF = db.prepare('SELECT id, title FROM formations WHERE event_id = ?').get(old.event_id);
+                const newF = db.prepare('SELECT id, title FROM formations WHERE event_id = ?').get(String(b.event_id));
+                if (oldF && newF) {
+                    db.prepare('DELETE FROM formations_members WHERE formation_id = ? AND member_id = ?').run(oldF.id, old.local_member_id);
+                    inscrireDuBooking(db, b, old.local_member_id);
+                    inscriptionsDeplacees++;
+                    notifier('inscription_maj', `↔️ Inscription déplacée de « ${oldF.title} » vers « ${newF.title} » (re-résolution par date au ré-import).`, 'info', { booking: b.id, member: old.local_member_id });
+                }
+            }
+            // infos du membre rattaché : champs vides remplis, champs remplis MIS À JOUR (fiche site plus récente)
+            const r = remplirChampsVidesMembre(db, old.local_member_id, b.details, { ecraser: true });
+            champsRemplis += r.replis; champsMaj += r.maj;
+        }
+        // résa « ignorée » (formation inconnue) que ce ré-import résout enfin → remise dans la file
+        if (old.processed_action === 'ignored' && b.event_id && old.event_id !== String(b.event_id)) {
+            db.prepare('UPDATE bookings_remote SET processed = 0 WHERE id = ?').run(b.id);
+            reprisIgnores++;
+        }
+    }
+    const auto = autoTraiterCertains(db, notifier, [...vus], { idsEcraser: existants });
     const retraits = appliquerMiroir(db, notifier);
     rapport.ajoutes = ajoutes;
     rapport.maj = misAJour;
     rapport.autoLies = auto.filter((r) => r.action === 'auto_linked').length;
+    rapport.champsMembresRemplis = champsRemplis + auto.reduce((n, r) => n + (r.champsRemplis || 0), 0);
+    rapport.champsMembresMaj = champsMaj + auto.reduce((n, r) => n + (r.champsMisAJour || 0), 0);
+    rapport.inscriptionsDeplacees = inscriptionsDeplacees;
+    rapport.reprisIgnores = reprisIgnores;
     rapport.desinscriptions = retraits.length;
     return rapport;
 }

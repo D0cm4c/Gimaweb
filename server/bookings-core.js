@@ -10,6 +10,72 @@ export const normaliserNom = (s) => (s || '').toLowerCase().normalize('NFD').rep
 
 // ---- Matching hiérarchique (maquette matchBookingToMember) ----
 // n° de membre (garde de format v1.6.8) > email exact (LOWER) > nom+prénom (candidats — jamais auto).
+// v1.6.18 : dates « 05/01/27 » ambiguës (M/D de l'export MEC « 1/20/27 » vs D/M Excel FR
+// « 05/01/2027 ») → les deux interprétations quand les deux sont valides.
+export function datesPossibles(v) {
+    const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s+(\d{1,2})[:hH](\d{2})/);
+    if (!m) return [];
+    const a = Number(m[1]), b = Number(m[2]);
+    let year = Number(m[3]); if (year < 100) year += 2000;
+    const p2 = (n) => String(n).padStart(2, '0');
+    const mk = (mo, jo) => (mo >= 1 && mo <= 12 && jo >= 1 && jo <= 31) ? `${year}-${p2(mo)}-${p2(jo)}` : null;
+    const md = mk(a, b), dm = mk(b, a);
+    const out = [];
+    if (md) out.push(md);
+    if (dm && dm !== md) out.push(dm);
+    return out;
+}
+
+// Âge en années révolues depuis une date ISO (ou FR « 29/08/1971 »)
+export function ageDepuisNaissance(v) {
+    let iso = /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : (datesPossibles(String(v || '').replace(/[hH:].*$/, '') + ' 0:00')[0] || '');
+    if (!iso) return null;
+    const d = new Date(iso + 'T00:00:00Z');
+    if (isNaN(d)) return null;
+    const now = new Date();
+    let age = now.getUTCFullYear() - d.getUTCFullYear();
+    const m = now.getUTCMonth() - d.getUTCMonth();
+    if (m < 0 || (m === 0 && now.getUTCDate() < d.getUTCDate())) age--;
+    return age >= 0 && age < 130 ? age : null;
+}
+
+// « CPAS » → 'cpas', « Pensionné » → 'pensionne' (valeurs historiques de la base : minuscules sans accents)
+export const normaliserStatutSocial = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+
+// v1.6.18 : remplit les champs du membre depuis les champs perso du formulaire MEC
+// (details.reg lus dans l'export CSV). Une valeur vide du CSV n'est JAMAIS posée.
+//   - champ vide côté membre → rempli (remplis++)
+//   - champ déjà rempli → laissé tel quel, SAUF si opts.ecraser (ré-import d'un doublon :
+//     la fiche remplie sur le site est plus récente) → mis à jour quand la valeur CSV diffère (maj++)
+// Renvoie { remplis, maj }.
+export function remplirChampsVidesMembre(db, memberId, details, { ecraser = false } = {}) {
+    let reg = null;
+    try { reg = (typeof details === 'string' ? JSON.parse(details || 'null') : details)?.reg || null; } catch { reg = null; }
+    if (!reg) return { remplis: 0, maj: 0 };
+    const m = db.prepare('SELECT * FROM members WHERE id = ?').get(memberId);
+    if (!m) return { remplis: 0, maj: 0 };
+    const set = [];
+    const vals = [];
+    let remplis = 0, maj = 0;
+    const vide = (x) => x === null || x === undefined || String(x).trim() === '';
+    const pose = (champ, colonne, valeur) => {
+        if (valeur === null || valeur === undefined || String(valeur).trim() === '') return;
+        const v = typeof valeur === 'number' ? valeur : String(valeur).trim();
+        if (vide(m[colonne])) { set.push(`${champ} = ?`); vals.push(v); remplis++; }
+        else if (ecraser && String(m[colonne]) !== String(v)) { set.push(`${champ} = ?`); vals.push(v); maj++; }
+    };
+    if (reg.naissance) { const a = ageDepuisNaissance(reg.naissance); if (a !== null) pose('age', 'age', a); }
+    pose('address', 'address', reg.adresse);
+    pose('postal_code', 'postal_code', reg.cp);
+    pose('phone', 'phone', reg.tel);
+    if (reg.genre) { const g = String(reg.genre).trim(); pose('gender', 'gender', g.length > 1 ? g.charAt(0).toUpperCase() : g.toUpperCase()); }
+    if (reg.statut) pose('social_status', 'social_status', normaliserStatutSocial(reg.statut));
+    if (!set.length) return { remplis, maj };
+    vals.push(memberId);
+    db.prepare(`UPDATE members SET ${set.join(', ')} WHERE id = ?`).run(...vals);
+    return { remplis, maj };
+}
+
 export const creerMatcherMembre = (db) => (booking) => {
     if (booking.member_no != null && booking.member_no !== '') {
         // issue #75 : « ADW-1234 » → 1234. v1.6.8 : on n'accepte QUE le format n° de membre
@@ -94,14 +160,14 @@ export const appliquerUpsert = (db, bookings) => {
             const existing = db.prepare('SELECT id FROM bookings_remote WHERE id = ?').get(String(b.id));
             if (existing) {
                 db.prepare(
-                    `UPDATE bookings_remote SET event_id = ?, member_no = ?, first_name = ?, last_name = ?, email = ?, booked_at = ?, status = ?, synced_at = ?
+                    `UPDATE bookings_remote SET event_id = ?, member_no = ?, first_name = ?, last_name = ?, email = ?, booked_at = ?, status = ?, synced_at = ?, details = COALESCE(?, details)
                      WHERE id = ?`
-                ).run(String(b.event_id || ''), b.member_no ?? null, b.first_name || '', b.last_name || '', b.email || '', b.booked_at || '', b.status || '', now, String(b.id));
+                ).run(String(b.event_id || ''), b.member_no ?? null, b.first_name || '', b.last_name || '', b.email || '', b.booked_at || '', b.status || '', now, b.details ?? null, String(b.id));
                 misAJour += 1;
             } else {
                 db.prepare(
-                    'INSERT INTO bookings_remote (id, event_id, member_no, first_name, last_name, email, booked_at, status, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-                ).run(String(b.id), String(b.event_id || ''), b.member_no ?? null, b.first_name || '', b.last_name || '', b.email || '', b.booked_at || '', b.status || '', now);
+                    'INSERT INTO bookings_remote (id, event_id, member_no, first_name, last_name, email, booked_at, status, synced_at, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                ).run(String(b.id), String(b.event_id || ''), b.member_no ?? null, b.first_name || '', b.last_name || '', b.email || '', b.booked_at || '', b.status || '', now, b.details ?? null);
                 ajoutes += 1;
             }
         }
@@ -111,7 +177,7 @@ export const appliquerUpsert = (db, bookings) => {
 
 // Auto-traitement des matches certains (n° membre / email exact) — l'équivalent serveur
 // de l'ouverture de l'écran de validation. idsFiltre = null → toute la file non traitée.
-export const autoTraiterCertains = (db, notifier, idsFiltre = null) => {
+export const autoTraiterCertains = (db, notifier, idsFiltre = null, { idsEcraser = null } = {}) => {
     let sql = 'SELECT * FROM bookings_remote WHERE processed = 0';
     const params = [];
     if (idsFiltre && idsFiltre.length) {
@@ -125,6 +191,7 @@ export const autoTraiterCertains = (db, notifier, idsFiltre = null) => {
     for (const b of queue) {
         const match = matcherMembre(b);
         if (!match.certain || !match.member) continue;
+        let remplis = 0, maj = 0;
         const f = db.transaction(() => {
             const form = inscrireDuBooking(db, b, match.member.id);
             if (!form) {
@@ -135,6 +202,9 @@ export const autoTraiterCertains = (db, notifier, idsFiltre = null) => {
             }
             db.prepare('UPDATE bookings_remote SET processed = 1, processed_action = ?, processed_at = ?, local_member_id = ? WHERE id = ?')
                 .run('auto_linked', new Date().toISOString(), match.member.id, b.id);
+            const ecraser = !!(idsEcraser && idsEcraser.has(String(b.id)));
+            const r = remplirChampsVidesMembre(db, match.member.id, b.details, { ecraser });
+            remplis = r.remplis; maj = r.maj;
             notifier('auto_link',
                 `✅ ${match.member.first_name} ${match.member.last_name} rattaché·e automatiquement à « ${form.title} » (match ${match.method === 'member_no' ? 'n° membre' : 'email'}).`,
                 'success', { booking: b.id, member: match.member.id, method: match.method });
@@ -144,7 +214,7 @@ export const autoTraiterCertains = (db, notifier, idsFiltre = null) => {
             resultats.push({ booking: b.id, action: 'ignored', raison: 'formation inconnue' });
             continue;
         }
-        resultats.push({ booking: b.id, action: 'auto_linked', member_id: match.member.id, method: match.method });
+        resultats.push({ booking: b.id, action: 'auto_linked', member_id: match.member.id, method: match.method, champsRemplis: remplis, champsMisAJour: maj });
     }
     return resultats;
 };
