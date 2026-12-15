@@ -292,6 +292,26 @@ try {
     const rapNR2 = importerBookingsCsv(db, CSV_91006C, { appliquer: true, notifier });
     verifie('doublon non résolu + date PASSÉE (15/06/2025) → event_id vidé + inscription DÉTACHÉE (versNonResolus=1)', rapNR2.versNonResolus === 1 && db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91006').event_id === '' && !db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm4'), { vnr: rapNR2.versNonResolus });
 
+    // ---- 12. v1.6.23 : normalisation des titres insensible aux accents + diagnostic du rapport ----
+    const { normaliserTitre } = await import('../server/api-formations.js');
+    verifie('normaliserTitre insensible aux accents : « débute » == « debute »', normaliserTitre('Je débute en informatique') === normaliserTitre('Je debute en informatique'));
+    verifie('normaliserTitre apostrophe : « qu\'Internet » → « quinternet » des deux côtés', normaliserTitre("Ce qu'Internet sait") === normaliserTitre('Ce qu’Internet sait'));
+    verifie('rapport : formationsEnBase / formationsAvecDates présents', rapP.formationsEnBase >= 5 && rapP.formationsAvecDates >= 3, { fe: rapP.formationsEnBase, fad: rapP.formationsAvecDates });
+    verifie('nonResolus : flag titreConnu (90008 titre connu → true ; titre bidon → false)', rapD.nonResolus.find((n) => n.id === '90008').titreConnu === true);
+    const CSV_TITRE_INCONNU = [HEADER, ligneReg({ id: '93001', event: 'Formation Nulle Part Ailleurs', debut: '1/20/27 9:30', commande: '12/10/26 23:34', nom: 'X Y', email: 'xy@x.be', membre: '' })].join('\r\n');
+    const rapT = importerBookingsCsv(db, CSV_TITRE_INCONNU, { appliquer: false, notifier });
+    verifie('titre inconnu en base → nonResolus[0].titreConnu === false (diagnostic modale)', rapT.nonResolus.length === 1 && rapT.nonResolus[0].titreConnu === false, rapT.nonResolus);
+
+    // ---- 13. v1.6.24 : dates au format ISO « 2027-01-20 09:30:00 » (vrai export MEC récent, séparateur TAB) ----
+    verifie('date ISO avec heure → 2027-01-20 (une seule interprétation)', JSON.stringify(datesPossibles('2027-01-20 09:30:00')) === JSON.stringify(['2027-01-20']), datesPossibles('2027-01-20 09:30:00'));
+    verifie('date ISO seule → 2027-01-20', JSON.stringify(datesPossibles('2027-01-20')) === JSON.stringify(['2027-01-20']));
+    const CSV_ISO = 'ID\tÉvénement\t"Date et heure de début"\t"Date de commande"\tNom\tEmail\t"Numéro de membre (Optionnel)"\tConfirmation\tType\r\n' +
+        '94001\tTransférer et classer vos photos !\t"2027-01-20 09:30:00"\t"2026-12-10 23:34:27"\tJean Dupont\tjean.dupont@test.be\tADW-1234\tConfirmé\tbooking\r\n';
+    const pIso = parserExportMecBookings(CSV_ISO);
+    verifie('CSV TAB + ISO : séparateur tab, 1 ligne, date_occ 2027-01-20, membre 1234', pIso.separateur === '\t' && pIso.length === 1 && pIso[0].date_occ === '2027-01-20' && pIso[0].member_no === 1234 && pIso[0].booked_at === '2026-12-10 23:34:00', pIso[0] && { sep: pIso.separateur, d: pIso[0].date_occ, ba: pIso[0].booked_at, m: pIso[0].member_no });
+    const rapIso = importerBookingsCsv(db, CSV_ISO, { appliquer: true, notifier });
+    verifie('import ISO : 94001 → 11285 (exact par date ISO) + auto-lié m1', db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('94001').event_id === '11285' && rapIso.autoLies === 1, rapIso);
+
     console.log(`\n🏁 M13 : ${ok}/${tout} tests OK`);
 } catch (e) {
     console.log('❌ EXCEPTION', e);

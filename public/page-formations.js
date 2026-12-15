@@ -338,36 +338,49 @@
         }
         function csvShowReport(res, name) {
             if (!csvReport) return;
-            var h = '<div class="form-hint" style="margin-bottom:.3rem;"><strong>' + csvRenv(name) + '</strong> \u2014 ' + (res.lus || 0) + ' ligne(s) lue(s), ' +
-                (res.lignesUtiles || 0) + ' utile(s)' + ((res.doublonsFichier || 0) ? ', ' + res.doublonsFichier + ' doublon(s) dans le fichier' : '') +
-                ', s\u00e9parateur ' + csvRenv(JSON.stringify(res.separateur || '')) + ', ' + (res.colonnes || 0) + ' colonne(s)</div>';
-            h += '<div style="margin-bottom:.3rem;">' +
-                '<span class="badge" style="background:#16a34a;color:#fff;">' + (res.ajoutes || 0) + ' \u00e0 ajouter</span> ' +
-                '<span class="badge" style="background:#b45309;color:#fff;">' + (res.maj || 0) + ' d\u00e9j\u00e0 connues (maj, pas de doublon)</span>' +
-                ((res.autoLies || 0) ? ' <span class="badge">' + res.autoLies + ' rattachement(s) auto</span>' : '') +
-                ((res.nonResolus || []).length ? ' <span class="badge" style="background:#dc2626;color:#fff;">' + res.nonResolus.length + ' \u00e9v\u00e9nement(s) non r\u00e9solu(s)</span>' : '') +
+            var nr = res.nonResolus || [];
+            var nrF = nr.filter(function (n) { return !n.passee; });
+            var nrP = nr.filter(function (n) { return n.passee; });
+            var nrTitreInconnu = nrF.filter(function (n) { return n.titreConnu === false; });
+            var h = '';
+            // --- résumé en clair ---
+            h += '<div style="font-size:1.05rem;margin-bottom:.4rem;"><strong>📄 ' + csvRenv(name) + '</strong> — ' + (res.lignesUtiles || 0) + ' réservation(s) trouvée(s)' +
+                ((res.doublonsFichier || 0) ? ' (' + res.doublonsFichier + ' doublon(s) dans le fichier, ignorés)' : '') + '</div>';
+            h += '<div style="margin-bottom:.5rem;">' +
+                '<span class="badge" style="background:#16a34a;color:#fff;">✅ ' + (res.ajoutes || 0) + ' nouvelle(s)</span> ' +
+                '<span class="badge" style="background:#b45309;color:#fff;">🔄 ' + (res.maj || 0) + ' déjà connue(s) — mises à jour, pas de doublon</span>' +
+                ((res.autoLies || 0) ? ' <span class="badge" style="background:#2563eb;color:#fff;">👤 ' + res.autoLies + ' membre(s) reconnu(s) auto</span>' : '') +
+                ((res.champsMembresRemplis || 0) ? ' <span class="badge">📋 ' + res.champsMembresRemplis + ' case(s) de fiche remplies</span>' : '') +
+                ((nrF.length) ? ' <span class="badge" style="background:#dc2626;color:#fff;">⚠️ ' + nrF.length + ' sans formation trouvée</span>' : '') +
+                ((nrP.length) ? ' <span class="badge" style="background:#6b7280;color:#fff;">ℹ️ ' + nrP.length + ' trop vieille(s) — ignorée(s) auto</span>' : '') +
                 '</div>';
-            if (res.nonResolus && res.nonResolus.length) {
-                // v1.6.21 : on sépare les dates PASSÉES (vieilles résas, events hors fenêtre — info)
-                // des dates FUTURES sans formation (vraies anomalies à revue — warning)
-                var nrF = res.nonResolus.filter(function (n) { return !n.passee; });
-                var nrP = res.nonResolus.filter(function (n) { return n.passee; });
-                if (nrF.length) {
-                    h += '<div class="form-hint" style="color:#b45309;">\u26a0\ufe0f ' + nrF.length + ' non r\u00e9solu(s) \u00e0 revue : ' +
-                        nrF.slice(0, 10).map(function (n) { return '\u00ab ' + csvRenv(n.evenement) + ' \u00bb' + (n.date ? ' (' + csvRenv(n.date) + ')' : ''); }).join(' \u00b7 ') +
-                        (nrF.length > 10 ? ' \u2026(+' + (nrF.length - 10) + ')' : '') + '</div>';
-                }
-                if (nrP.length) {
-                    h += '<div class="form-hint">\u2139\ufe0f ' + nrP.length + ' r\u00e9sa(s) pass\u00e9e(s) (events hors fen\u00eatre Gimaweb' +
-                        (res.ignoresPassees ? ' — ignor\u00e9es auto' : '') + ') : ' +
-                        nrP.slice(0, 5).map(function (n) { return '\u00ab ' + csvRenv(n.evenement) + ' \u00bb' + (n.date ? ' (' + csvRenv(n.date) + ')' : ''); }).join(' \u00b7 ') +
-                        (nrP.length > 5 ? ' \u2026(+' + (nrP.length - 5) + ')' : '') + '</div>';
-                }
+            // --- ce qui va se passer, en clair ---
+            h += '<div class="form-hint" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:.5rem .7rem;margin-bottom:.5rem;">' +
+                '<strong>Si tu confirmes</strong> : les réservations du site sont recopiées dans Gimaweb (jamais en double), chaque membre reconnu (n° de membre ou e-mail) est <strong>inscrit à la formation du bon jour</strong> (colonne « Date et heure de début »), et les infos du formulaire (naissance, adresse, tél…) remplissent les cases vides de sa fiche. ' +
+                '<strong>Rien n\'est écrit dans Gimaweb avant ton clic sur ✅ ci-dessous.</strong></div>';
+            // --- alertes importantes ---
+            if (res.formationsEnBase === 0) {
+                h += '<div class="form-hint" style="color:#dc2626;font-weight:600;">🚨 Aucune formation dans Gimaweb : clique d\'abord sur 🔄 Actualiser en haut de la page, puis réessaie.</div>';
+            } else if (res.formationsAvecDates === 0) {
+                h += '<div class="form-hint" style="color:#b45309;">ℹ️ ' + res.formationsEnBase + ' formation(s) en base mais <strong>sans dates exactes</strong> (clé MEC non posée ?) : la correspondance se fait sur le mois/jour du début de formation. Pour être sûr à 100 %, pose la clé MEC dans Paramètres puis 🔄.</div>';
+            }
+            if (nrTitreInconnu.length) {
+                h += '<div class="form-hint" style="color:#dc2626;font-weight:600;">⚠️ ' + nrTitreInconnu.length + ' réservation(s) ont un <strong>titre qui n\'existe pas</strong> dans Gimaweb (ex. « ' + csvRenv(nrTitreInconnu[0].evenement) + ' ») → 🔄 Actualiser d\'abord, ou fichier illisible (encodage).</div>';
+            } else if (nrF.length) {
+                h += '<div class="form-hint" style="color:#b45309;">⚠️ ' + nrF.length + ' réservation(s) : la date ne correspond à aucune formation de ce titre (ex. « ' + csvRenv(nrF[0].evenement) + ' » ' + (nrF[0].date || '') + '). Elles resteront en attente dans la liste ci-dessous.</div>';
+            }
+            // --- détails techniques repliables ---
+            h += '<details style="margin-bottom:.4rem;"><summary class="form-hint" style="cursor:pointer;">🔍 Détails (colonnes, non résolus, avertissements)</summary>' +
+                '<div class="form-hint">Fichier lu : séparateur ' + csvRenv(JSON.stringify(res.separateur || '')) + ', ' + (res.colonnes || 0) + ' colonne(s), ' + (res.formationsEnBase || 0) + ' formation(s) en base dont ' + (res.formationsAvecDates || 0) + ' avec dates exactes.</div>';
+            if (nr.length) {
+                h += '<div class="form-hint" style="max-height:140px;overflow:auto;">' + nr.slice(0, 30).map(function (n) {
+                    return '· « ' + csvRenv(n.evenement) + ' »' + (n.date ? ' (' + csvRenv(n.date) + ')' : '') + (n.passee ? ' — date passée' : (n.titreConnu === false ? ' — titre inconnu en base' : ' — date sans formation'));
+                }).join('<br>') + (nr.length > 30 ? '<br>… (+' + (nr.length - 30) + ')' : '') + '</div>';
             }
             if (res.avertissements && res.avertissements.length) {
-                h += '<div class="form-hint">\u26a0\ufe0f avertissements : ' + res.avertissements.slice(0, 5).map(function (a) { return '#' + csvRenv(a.id) + ' ' + csvRenv(a.champ) + '=' + csvRenv(a.valeur); }).join(' \u00b7 ') + '</div>';
+                h += '<div class="form-hint">Avertissements : ' + res.avertissements.slice(0, 8).map(function (a) { return '#' + csvRenv(a.id) + ' ' + csvRenv(a.champ) + ' = ' + csvRenv(a.valeur); }).join(' · ') + '</div>';
             }
-            h += '<div class="form-hint">\ud83d\udccb Les champs du formulaire (naissance, adresse, CP, t\u00e9l, genre, statut) remplissent les champs vides des membres rattach\u00e9s ; en cas de doublon (r\u00e9-import), ils mettent la fiche \u00e0 jour, et l\u2019inscription est d\u00e9plac\u00e9e si la date r\u00e9sout une autre formation.</div>';
+            h += '</details>';
             csvReport.innerHTML = h;
             csvReport.style.display = 'block';
             if (csvConfirmRow) csvConfirmRow.style.display = 'flex';
@@ -380,13 +393,18 @@
             csvBtn.textContent = '\u23f3 Analyse\u2026';
             if (csvStatus) csvStatus.textContent = '';
             csvHideReport();
+            // v1.6.23 : sniffing d'encodage côté navigateur (l'export MEC web = UTF-8, l'export Excel FR = Windows-1252)
             var reader = new FileReader();
             reader.onload = function () {
-                csvPending = String(reader.result);
+                var buf = reader.result;
+                var txt;
+                try { txt = new window.TextDecoder('utf-8', { fatal: true }).decode(buf); }
+                catch (e) { txt = new window.TextDecoder('windows-1252').decode(buf); }
+                csvPending = txt;
                 // v1.6.18 : DRY-RUN d'abord \u2192 rapport + confirmation explicite avant tout upload
                 window.ADWDatabase.importBookingsCsv(csvPending, true).then(function (res) {
                     csvShowReport(res, f.name);
-                    if (csvStatus) csvStatus.textContent = '\u26a0\ufe0f dry-run : aucun changement \u00e9crit \u2014 confirme pour importer.';
+                    if (csvStatus) csvStatus.textContent = '\ud83d\udd0e Analyse faite — RIEN n\'est encore \u00e9crit. Clique sur \u2705 Confirmer l\'import pour copier dans Gimaweb.';
                 }).catch(function (err) {
                     if (csvStatus) csvStatus.textContent = '\u26a0\ufe0f ' + (err && err.message ? err.message : 'import impossible');
                 }).finally(function () {
@@ -395,7 +413,7 @@
                     csvFile.value = '';
                 });
             };
-            reader.readAsText(f);
+            reader.readAsArrayBuffer(f);
         });
         if (csvConfirmBtn) csvConfirmBtn.addEventListener('click', function () {
             if (!csvPending) return;

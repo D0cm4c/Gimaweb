@@ -217,9 +217,12 @@ export const creerApiSalles = (db, { sessionValide = () => false, notifier = () 
         if (!norm || norm.length < 4) {
             return res.json(db.prepare(`${base} WHERE formation_event_id = ? ORDER BY w.created_at ASC`).all(String(f.event_id || '')));
         }
-        res.json(db.prepare(
-            `${base} WHERE formation_event_id = ? OR (formation_event_id IS NULL AND LOWER(formation_title) LIKE ?) ORDER BY w.created_at ASC`
-        ).all(String(f.event_id || ''), `%${norm}%`));
+        // v1.6.23 : filtrage en JS avec normaliserTitre des DEUX côtés (insensible aux accents),
+        // un LIKE SQL ne pouvait plus matcher un titre accentué en base
+        const rows = db.prepare(`${base} WHERE formation_event_id = ? OR formation_event_id IS NULL ORDER BY w.created_at ASC`)
+            .all(String(f.event_id || ''));
+        res.json(rows.filter((w) => String(w.formation_event_id || '') === String(f.event_id || '')
+            || normaliserTitre(w.formation_title).includes(norm)));
     });
 
     api.put('/listes-attente/:id/contacte', (req, res) => {

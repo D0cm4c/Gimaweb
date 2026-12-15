@@ -13,8 +13,15 @@ export const normaliserNom = (s) => (s || '').toLowerCase().normalize('NFD').rep
 // v1.6.18 : dates « 05/01/27 » ambiguës (M/D de l'export MEC « 1/20/27 » vs D/M Excel FR
 // « 05/01/2027 ») → les deux interprétations quand les deux sont valides.
 export function datesPossibles(v) {
+    const brut = String(v || '').trim();
+    // v1.6.24 : format ISO « 2027-01-20 09:30:00 » (vrai export MEC récent) → date telle quelle
+    const iso = brut.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{1,2}[:hH]\d{2})?/);
+    if (iso) {
+        const [, y, mo, jo] = iso;
+        return (Number(mo) >= 1 && Number(mo) <= 12 && Number(jo) >= 1 && Number(jo) <= 31) ? [`${y}-${mo}-${jo}`] : [];
+    }
     // v1.6.20 : l'heure est OPTIONNELLE (le vrai export a des dates seules « 05/01/2027 » aussi)
-    const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:\s+(\d{1,2})[:hH](\d{2}))?/);
+    const m = brut.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:\s+(\d{1,2})[:hH](\d{2}))?/);
     if (!m) return [];
     const a = Number(m[1]), b = Number(m[2]);
     let year = Number(m[3]); if (year < 100) year += 2000;

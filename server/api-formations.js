@@ -13,8 +13,9 @@ const maintenant = () => new Date().toISOString().slice(0, 19).replace('T', ' ')
 // Titre normalisé : minuscules, sans la partie dates, sans ponctuation (maquette)
 export const normaliserTitre = (titre) => String(titre || '')
     .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // v1.6.23 : insensible aux accents (é→e), des deux côtés
     .replace(/\s*\b(les?|du)\s+\d{1,2}(\s*[,\u2013-]\s*\d{1,2})*\s*(\w+)?\b.*$/g, '')
-    .replace(/[^a-z0-9àâäéèêëîïôöùûüç ]/g, '')
+    .replace(/[^a-z0-9 ]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 

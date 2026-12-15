@@ -129,6 +129,8 @@ Body : JSON `{ "csv": "..." }` (ou `text/csv` brut, limite 8 Mo) ; `?essai=1` ou
 - **Doublon** (ID déjà en base au ré-import) : infos du membre rattaché **mises à jour** (`ecraser`), inscription **déplacée** si l'event_id re-résolu diffère (`inscriptionsDeplacees`), résa « ignorée » de nouveau résolue remise dans la file (`reprisIgnores`). Un ré-import non résolu n'efface jamais un event_id déjà résolu.
 - Rapport enrichi : `champsMembresRemplis`, `champsMembresMaj`, `inscriptionsDeplacees`, `reprisIgnores`, `separateur`, `colonnes`.
 - v1.6.19 : `inscriptionsReparees` — inscription supprimée localement (✖) mais résa toujours active côté site → **restaurée** au ré-import.
+- v1.6.24 : dates ISO `YYYY-MM-DD[ HH:MM:SS]` reconnues (vrai export MEC, séparateur tab) en plus de `J/M/AA`.
+- v1.6.23 : rapport + `formationsEnBase`, `formationsAvecDates`, `nonResolus[].titreConnu`/`passee` (diagnostic) ; `normaliserTitre` insensible aux accents ; le frontend lit le CSV avec sniffing UTF-8/Windows-1252.
 - v1.6.22 : **jamais de vidage d'event_id au ré-import** (un doublon garde son event_id même si la date ne re-matche rien — anti « plus personne d'inscrit ») + correspondance **mois/jour** sur `start_date` des formations sans `formation_dates` (rattrape les extraits sans année), unique-candidat uniquement.
 - v1.6.21 : non résolu + date passée → `passee: true` dans `nonResolus`, `nonResolusPassees`, auto-ignoré (`ignored_passe`) ; date future non résolue → reste en file de revue.
 - v1.6.20 : résolution **stricte** par date (colonne date présente = jamais de repli « plus récent » ; plage +370 j unique-candidat uniquement ; heure optionnelle dans les dates) + `versNonResolus` (ré-import : date non résolue → inscription détachée, résa en revue).
