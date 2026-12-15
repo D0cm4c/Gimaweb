@@ -216,6 +216,7 @@ try {
     const rapR2 = importerBookingsCsv(db, CSV_REG2, { appliquer: true, notifier });
     const m1b = db.prepare('SELECT * FROM members WHERE id = ?').get('m1');
     verifie('DOUBLON (ré-import même ID) : maj=1 et téléphone MIS À JOUR depuis le CSV', rapR2.maj === 1 && m1b.phone === '0479516402' && (rapR2.champsMembresMaj || 0) >= 1, { maj: rapR2.maj, majChamps: rapR2.champsMembresMaj, phone: m1b.phone });
+    verifie('rapport : champsMembresRemplis est un NOMBRE (pas NaN) côté doublon', Number.isFinite(rapR2.champsMembresRemplis), rapR2.champsMembresRemplis);
 
     // COALESCE : un upsert SANS details (ex. pull plugin) ne les efface pas
     appliquerUpsert(db, [{ id: '91001', event_id: '11285', member_no: 1234, first_name: 'Jean', last_name: 'Dupont', email: 'jean.dupont@test.be', booked_at: '2026-12-10 23:34:00', status: 'CONFIRMED' }]);
@@ -239,6 +240,16 @@ try {
     const rapIgn = importerBookingsCsv(db, CSV_IGN2, { appliquer: true, notifier });
     const bIgn2 = db.prepare('SELECT * FROM bookings_remote WHERE id = ?').get('91004');
     verifie('ré-import 91004 titre connu → reprisIgnores=1 + auto-rattachement + inscrit à f1', rapIgn.reprisIgnores === 1 && bIgn2.processed === 1 && bIgn2.processed_action === 'auto_linked' && !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm1'), { repris: rapIgn.reprisIgnores, a: bIgn2.processed_action });
+
+    // ---- 8. v1.6.19 : inscription supprimée localement (bouton ✖) → le ré-import la RESTAURE ----
+    // 91001 est auto-rattaché à m1 sur f1 (event 11285) ; on supprime la ligne comme le bouton ✖ de formation.html
+    db.prepare('DELETE FROM formations_members WHERE formation_id = ? AND member_id = ?').run('f1', 'm1');
+    verifie('préparation : inscription de m1 sur f1 supprimée (simule le ✖)', !db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm1'));
+    const rapRep = importerBookingsCsv(db, CSV_REG2, { appliquer: true, notifier }); // CSV_REG2 = 91001 seul, doublon
+    verifie('ré-import du doublon 91001 : inscription RESTAURÉE sur f1 (inscriptionsReparees=1)', rapRep.inscriptionsReparees === 1 && !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm1'), { rep: rapRep.inscriptionsReparees });
+    verifie('notification inscription_reparee émise', notifs.some((n) => n.type === 'inscription_reparee' && /91001/.test(n.message)));
+    const rapRep2 = importerBookingsCsv(db, CSV_REG2, { appliquer: true, notifier });
+    verifie('ré-import suivant : rien à réparer (déjà inscrit, inscriptionsReparees=0)', (rapRep2.inscriptionsReparees || 0) === 0, rapRep2.inscriptionsReparees);
 
     console.log(`\n🏁 M13 : ${ok}/${tout} tests OK`);
 } catch (e) {

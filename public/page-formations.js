@@ -397,6 +397,7 @@
                     ((res.champsMembresRemplis || 0) ? ', ' + res.champsMembresRemplis + ' champ(s) membre rempli(s)' : '') +
                     ((res.champsMembresMaj || 0) ? ', ' + res.champsMembresMaj + ' champ(s) membre mis \u00e0 jour' : '') +
                     ((res.inscriptionsDeplacees || 0) ? ', ' + res.inscriptionsDeplacees + ' inscription(s) d\u00e9plac\u00e9e(s)' : '') +
+                    ((res.inscriptionsReparees || 0) ? ', ' + res.inscriptionsReparees + ' inscription(s) restaur\u00e9e(s)' : '') +
                     ((res.nonResolus || []).length ? ', \u26a0\ufe0f ' + res.nonResolus.length + ' non r\u00e9solu(s)' : '') + '.';
                 renderBookingsQueue();
                 csvHideReport();
