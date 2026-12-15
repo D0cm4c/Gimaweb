@@ -344,7 +344,7 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
             }
             // infos du membre rattaché : champs vides remplis, champs remplis MIS À JOUR (fiche site plus récente)
             const r = remplirChampsVidesMembre(db, old.local_member_id, b.details, { ecraser: true });
-            champsRemplis += r.replis; champsMaj += r.maj;
+            champsRemplis += r.remplis; champsMaj += r.maj;
         }
         // résa « ignorée » (formation inconnue) que ce ré-import résout enfin → remise dans la file
         if (old.processed_action === 'ignored' && b.event_id && old.event_id !== String(b.event_id)) {

@@ -216,6 +216,7 @@ try {
     const rapR2 = importerBookingsCsv(db, CSV_REG2, { appliquer: true, notifier });
     const m1b = db.prepare('SELECT * FROM members WHERE id = ?').get('m1');
     verifie('DOUBLON (ré-import même ID) : maj=1 et téléphone MIS À JOUR depuis le CSV', rapR2.maj === 1 && m1b.phone === '0479516402' && (rapR2.champsMembresMaj || 0) >= 1, { maj: rapR2.maj, majChamps: rapR2.champsMembresMaj, phone: m1b.phone });
+    verifie('rapport : champsMembresRemplis est un NOMBRE (pas NaN) côté doublon', Number.isFinite(rapR2.champsMembresRemplis), rapR2.champsMembresRemplis);
 
     // COALESCE : un upsert SANS details (ex. pull plugin) ne les efface pas
     appliquerUpsert(db, [{ id: '91001', event_id: '11285', member_no: 1234, first_name: 'Jean', last_name: 'Dupont', email: 'jean.dupont@test.be', booked_at: '2026-12-10 23:34:00', status: 'CONFIRMED' }]);
