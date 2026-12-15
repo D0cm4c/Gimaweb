@@ -602,3 +602,9 @@ Le code démarre : plan M0→M5 dans `docs/CONCEPTION.md` §6.
 - `parametres.html` : nouvelle carte `#card-prefill` (après la carte plugin) — lien ⭐ à **glisser dans la barre de favoris** + champ URL readonly + bouton « Copier l'URL ». Le code du bookmarklet vit dans `public/bookmarklet-prefill.js` (`window.ADW_BOOKMARKLET_URL`, v1.4, source = plugin WP v0.6.1 module préfill) → un seul endroit à mettre à jour.
 - `settings.js` : `initPrefillCard()` (href du lien, valeur du champ, copie presse-papiers avec repli execCommand). `settings.js?v=38`, `bookmarklet-prefill.js?v=1`.
 - Le rappel (`ADWRappelPrefill` dans `layout.js`) contient maintenant un lien « Installer le favori ⭐ (Paramètres) » → `parametres.html#card-prefill`. `layout.js?v=15` (14 pages).
+
+## 🦊 Extension navigateur « ADW préfill » (branche vibe/extension-prefill-a67166)
+
+- `tools/extension-prefill/` : `manifest.json` (MV3, content script `*://atelierduweb.be/*`, gecko id `adw-prefill@atelierduweb.be`) + `content.js` = code v1.4 du bookmarklet + garde-fou `adw_` dans la query string + `README.md` (install temporaire `about:debugging`, permanent via signature AMO / policy `xpinstall.signatures.required=false`).
+- Préfill **automatique** (zéro clic) quand l'URL vient de Gimaweb ; inerte sur le reste du site.
+- Mise à jour : recopier le corps de `public/bookmarklet-prefill.js` dans `content.js`, bump la version du manifest.

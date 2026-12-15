@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "ADW préfill",
+  "version": "1.4.0",
+  "description": "Pré-remplit automatiquement le formulaire de réservation M.E. Calendar sur atelierduweb.be quand l'URL contient des paramètres adw_* (ouverts depuis Gimaweb).",
+  "permissions": [],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://atelierduweb.be/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "adw-prefill@atelierduweb.be",
+      "strict_min_version": "115.0"
+    }
+  }
+}
