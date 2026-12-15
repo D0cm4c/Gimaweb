@@ -15,11 +15,46 @@
 //     déjà syncées. Sans correspondance → ligne gardée mais signalée (nonResolus).
 //   - ID = id de réservation MEC (clé naturelle bookings_remote.id) → import IDEMPOTENT :
 //     ré-importer le même export ne crée aucun doublon (maj seulement).
+import fs from 'fs';
+import { TextDecoder } from 'util'; // global Node 22, importé pour le lint
 import { normaliserTitre } from './api-formations.js';
 import { appliquerUpsert, appliquerMiroir, autoTraiterCertains } from './bookings-core.js';
 
-// ---- Parseur CSV zéro-dep (BOM, guillemets, CRLF) ----
-export function parserCsv(texte) {
+// ---- Parseur CSV zéro-dep (BOM, guillemets, CRLF, séparateur auto) ----
+// v1.6.16 : les exports Excel FR utilisent souvent « ; » (voire une ligne de titre
+// avant l'en-tête, ou un encodage Windows-1252) — on détecte le séparateur au lieu
+// d'imposer « , » (sinon : « colonne 'ID' introuvable »).
+export function detecterSeparateur(texte) {
+    const lignes = String(texte || '').split(/\r\n|\r|\n/).filter((l) => l.trim() !== '').slice(0, 10);
+    let best = ',', bestScore = 0;
+    for (const sep of [',', ';', '\t', '|']) {
+        let total = 0, min = Infinity, max = 0;
+        for (const l of lignes) {
+            let n = 0, inQ = false;
+            for (let i = 0; i < l.length; i++) {
+                const c = l[i];
+                if (c === '"') { if (inQ && l[i + 1] === '"') i++; else inQ = !inQ; }
+                else if (!inQ && c === sep) n++;
+            }
+            total += n; if (n < min) min = n; if (n > max) max = n;
+        }
+        const cols = lignes.length ? total / lignes.length : 0;
+        const score = cols >= 2 ? cols - (max - min) * 0.5 : 0; // pénalise un séparateur incohérent
+        if (score > bestScore) { bestScore = score; best = sep; }
+    }
+    return best;
+}
+
+// Lit un fichier CSV en sniffant l'encodage : UTF-8 strict d'abord, sinon Windows-1252
+// (les « CSV » d'Excel FR sont souvent en 1252 — sinon les accents deviennent illisibles).
+export function lireCsvFichier(chemin) {
+    const buf = fs.readFileSync(chemin);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch { return buf.toString('latin1'); }
+}
+
+export function parserCsv(texte, separateur) {
+    const sep = separateur || detecterSeparateur(texte);
     const t = String(texte || '').replace(/^\uFEFF/, '');
     const rows = [];
     let row = [], cur = '', inQ = false;
@@ -29,7 +64,7 @@ export function parserCsv(texte) {
             if (c === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else inQ = false; }
             else cur += c;
         } else if (c === '"') inQ = true;
-        else if (c === ',') { row.push(cur); cur = ''; }
+        else if (c === sep) { row.push(cur); cur = ''; }
         else if (c === '\n' || c === '\r') {
             if (c === '\r' && t[i + 1] === '\n') i++;
             row.push(cur); cur = ''; rows.push(row); row = [];
@@ -65,36 +100,64 @@ const mapStatutCsv = (s) => {
 };
 
 // ---- Export MEC « Bookings » → lignes normalisées ----
+// v1.6.16 : en-tête détecté (1re ligne d'au moins 5 colonnes — saute une éventuelle ligne
+// de titre), alias FR/EN, colonne « Event ID » utilisée directement si présente (sinon
+// résolution par titre + date d'occurrence). L'erreur liste les colonnes détectées.
+const ALIAS = {
+    event: ['evenement', 'event', 'titre', 'title'],
+    eventId: ['event id', 'event_id', 'id event', 'id evenement', 'id de l evenement'],
+    debut: ['date et heure de debut', 'start date', 'date de debut', 'debut'],
+    commande: ['date de commande', 'order date', 'date de creation', 'created'],
+    nom: ['nom', 'name', 'nom et prenom', 'full name'],
+    email: ['email', 'e-mail', 'courriel'],
+    conf: ['confirmation', 'status', 'statut'],
+    type: ['type']
+};
+// n° de réservation sans alias exact (exclut « ID de transaction »)
+const RE_ID = /^(booking[ _-]?id|id[ _-]?(de )?reservation|n[°o]\s*(de )?reservation)/;
+
 export function parserExportMecBookings(texte) {
-    const rows = parserCsv(texte);
+    const sep = detecterSeparateur(texte);
+    const rows = parserCsv(texte, sep);
     if (!rows.length) return [];
-    const header = rows[0].map(normHeader);
-    const col = (...noms) => header.findIndex((h) => noms.includes(h));
-    const iID = col('id');
-    const iEvent = col('evenement', 'event', 'événement');
-    const iDebut = col('date et heure de debut');
-    const iCommande = col('date de commande');
-    const iNom = col('nom');
-    const iEmail = header.findIndex((h) => h === 'email'); // 1re colonne « Email » = acheteur
-    const iConf = col('confirmation');
+    // ligne d'en-tête = 1re ligne d'au moins 5 colonnes (saute titre/ligne vide)
+    const hi = rows.findIndex((r) => r.length >= 5);
+    if (hi < 0) {
+        const ap = rows.slice(0, 2).map((r) => JSON.stringify(r.join(' | ').slice(0, 120))).join(' ;; ');
+        throw new Error(`en-tête CSV introuvable (séparateur détecté : ${JSON.stringify(sep)}) — début du fichier : ${ap}`);
+    }
+    const header = rows[hi].map(normHeader);
+    const col = (aliases) => header.findIndex((h) => aliases.includes(h));
+    const iID = header.findIndex((h) => h === 'id') >= 0 ? header.findIndex((h) => h === 'id') : header.findIndex((h) => RE_ID.test(h) && !/transaction/.test(h));
+    if (iID < 0) {
+        throw new Error(`colonne 'ID' introuvable — colonnes détectées (${header.length}, séparateur ${JSON.stringify(sep)}) : ${rows[hi].slice(0, 15).join(' | ')}${header.length > 15 ? ' …' : ''} — export MEC « Bookings » attendu`);
+    }
+    const iEvent = col(ALIAS.event);
+    const iEventId = col(ALIAS.eventId);
+    const iDebut = col(ALIAS.debut);
+    const iCommande = col(ALIAS.commande);
+    const iNom = col(ALIAS.nom);
+    const iEmail = header.findIndex((h) => ALIAS.email.includes(h)); // 1re colonne email = acheteur
+    const iConf = col(ALIAS.conf);
     const iMembre = header.findIndex((h) => /membre/.test(h));
-    const iType = col('type');
-    if (iID < 0) throw new Error("colonne 'ID' introuvable — ce n'est pas un export MEC Bookings ?");
+    const iType = col(ALIAS.type);
     const out = [];
-    for (const r of rows.slice(1)) {
+    for (const r of rows.slice(hi + 1)) {
         const id = String(r[iID] || '').trim();
         if (!id) continue; // lignes vides de fin d'export
         const type = iType >= 0 ? String(r[iType] || '').trim().toLowerCase() : 'booking';
         if (type && type !== 'booking') continue; // autres types de lignes MEC
         const nom = String(r[iNom] || '').trim();
         const parts = nom.split(/\s+/);
-        const debut = parseDateUs(r[iDebut]);
-        const commande = parseDateUs(r[iCommande]);
+        const debut = parseDateUs(iDebut >= 0 ? r[iDebut] : '');
+        const commande = parseDateUs(iCommande >= 0 ? r[iCommande] : '');
         const brutMembre = iMembre >= 0 ? String(r[iMembre] || '').trim() : '';
         const mNo = brutMembre.match(GARDE_MEMBER_NO);
+        const evIdRaw = iEventId >= 0 ? String(r[iEventId] || '').trim() : '';
         out.push({
             id,
             event_title: iEvent >= 0 ? String(r[iEvent] || '').trim() : '',
+            event_id_direct: /^\d+$/.test(evIdRaw) ? evIdRaw : '',
             date_occ: debut ? debut.date : '',
             member_no: mNo ? Number(mNo[1]) : null,
             member_no_brut: brutMembre && !mNo ? brutMembre : '',
@@ -105,6 +168,8 @@ export function parserExportMecBookings(texte) {
             status: mapStatutCsv(iConf >= 0 ? r[iConf] : '')
         });
     }
+    out.separateur = sep;
+    out.header = rows[hi];
     return out;
 }
 
@@ -139,7 +204,7 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
     for (const l of lignes) {
         if (vus.has(l.id)) { doublonsFichier++; continue; } // dédoublonnage intra-fichier : 1re occurrence gagne
         vus.add(l.id);
-        const event_id = resoudreEventId(db, l);
+        const event_id = l.event_id_direct || resoudreEventId(db, l); // v1.6.16 : colonne Event ID du CSV prioritaire
         if (l.member_no_brut) avertissements.push({ id: l.id, champ: 'member_no', valeur: l.member_no_brut, raison: 'format non reconnu (garde v1.6.8) — matching email/nom' });
         bookings.push({
             id: l.id, event_id: event_id || '', _resolu: Boolean(event_id), event_title: l.event_title, date_occ: l.date_occ,
@@ -153,6 +218,7 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
     for (const b of bookings) if (req.get(String(b.id))) existants.add(String(b.id));
     const rapport = {
         lus: lignes.length, lignesUtiles: bookings.length, doublonsFichier,
+        separateur: lignes.separateur, colonnes: Array.isArray(lignes.header) ? lignes.header.length : 0,
         ajoutes: bookings.length - existants.size, maj: existants.size,
         nonResolus, avertissements, applique: appliquer
     };
