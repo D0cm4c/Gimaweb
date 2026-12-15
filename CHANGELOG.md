@@ -693,3 +693,16 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
 - API MEC : timeout 10 s par appel (`AbortSignal.timeout`) — un site qui rame ne bloque plus la sync.
 - **Test m12** (mock wp-json + mec/v1.0 fidèle, header vérifié) : sans clé → event 11170 absent (21 formations) ; avec clé → 11170 présent, `start_date 2027-01-05`, 6 dates 2027-01-05…25, `sourceMec`, plugin non appelé ; clé révoquée (HTTP 500 `invalid_api_token`, comme le live) → repli silencieux. **19/19**. Suite complète verte (m0…m12), lint 0 erreur.
 - **Déploiement prod** : `git pull` (v1.6.13) + `sudo systemctl restart gimaweb` + poser la clé MEC (WP admin : MEC → Réglages → RESTful API → Enable API → + Add Key) dans Paramètres → carte « clé API M.E. Calendar » (ou `MEC_API_KEY=` dans `/opt/gimaweb/.env`) → 🔄 Actualiser dans Formations.
+
+## v1.6.14 — import MANUEL des réservations du site (export CSV MEC « Bookings ») — idempotent
+
+- **Contexte** : tant que le plugin WP n'est pas déployé, le pull auto (`/api/bookings/sync-pull`) est indisponible → on exporte les réservations à la main (admin MEC → Bookings → Export CSV) et on les importe souvent dans Gimaweb.
+- **Nouveaux morceaux** :
+  - `server/import-bookings.js` : parseur CSV fidèle au vrai export (BOM, guillemets, CRLF, 32 colonnes FR, lignes vides finales) + `importerBookingsCsv(db, csv, { appliquer, notifier })` — **dry-run par défaut**.
+  - `server/bookings-core.js` : noyau bookings extrait d'`api-bookings.js` **sans changement de comportement** (matching hiérarchique + garde member_no v1.6.8, upsert, miroir des annulations, auto-traitement) partagé API ↔ import.
+  - `POST /api/bookings/import-csv` (session admin ; body JSON `{csv}` ou `text/csv`, `?essai=1` = dry-run) + bouton **📥 Importer un export CSV…** dans la modale 📥 de Formations (`page-formations.js?v=47`, `adw-client.js?v=7` sur les 14 pages).
+  - CLI `tools/import-bookings-csv.js <db> <export.csv> [--apply]` (dry-run par défaut, rapport), testé sur le vrai export uploadé.
+- **Pas de doublons, garanti deux niveaux** : clé naturelle = `ID` de réservation MEC (`bookings_remote.id` PK, upsert = maj) + dédoublonnage intra-fichier (1re occurrence gagne, v1.6.8).
+- **Spécificités du vrai export gérées** : pas d'event_id dans le CSV → résolution par **titre normalisé + date d'occurrence** (`formation_dates`) contre les formations syncées (les titres non résolus sont listés dans le rapport `nonResolus`) ; bloc « champs perso » parfois décalé d'une colonne → la **garde de format member_no** rejette « Rue de la Prévoyance 4bte2 » (jamais un faux n° ; matching email/nom en repli) ; dates US `M/D/YY` ; statuts FR (Confirmé/En attente/Annulé → CONFIRMED/PENDING/CANCELED).
+- **Miroir conservé** : une réservation passée « Annulé » dans un nouvel export désinscrit automatiquement le membre rattaché (notifié 🔴). Les matchs certains (n° membre / email exact) sont auto-ratttachés à l'import, comme pour le pull.
+- Test m13 : **33/33** (parseur, dates US, statuts, garde member_no, résolution titre+date, dry-run sans écriture, apply, idempotence du ré-import, miroir annulation). Suite m0…m13 verte, lint 0 erreur.

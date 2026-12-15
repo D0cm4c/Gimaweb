@@ -70,6 +70,11 @@
                     <button type="button" class="btn btn-secondary btn-small" id="bookingsPullBtn">🔄 Tirer les réservations du site</button>
                     <span class="form-hint" id="bookingsPullStatus" style="margin-left:.6rem;"></span>
                 </div>
+                <div class="modal-actions" style="margin-bottom:.6rem;">
+                    <button type="button" class="btn btn-secondary btn-small" id="bookingsCsvBtn" title="Export CSV MEC (admin → Bookings → Export) — idempotent, pas de doublons">📥 Importer un export CSV…</button>
+                    <input type="file" id="bookingsCsvFile" accept=".csv,text/csv" hidden>
+                    <span class="form-hint" id="bookingsCsvStatus" style="margin-left:.6rem;"></span>
+                </div>
                 <div id="bookingsQueue" class="checkin-results"></div>
                 <div class="modal-actions">
                     <span style="flex:1"></span>
@@ -89,7 +94,7 @@
     <script src="layout.js?v=13"></script>
     <script src="escape.js?v=1"></script>
     <script src="auth.js?v=4"></script>
-    <script src="adw-client.js?v=6"></script>
+    <script src="adw-client.js?v=7"></script>
     <script src="theme.js?v=15"></script>
     <script src="openstatus.js?v=3"></script>
     <script src="nav.js?v=2"></script>
@@ -97,7 +102,7 @@
     <script src="suggestions.js?v=2"></script>
     <script src="globalsearch.js?v=3"></script>
     <script src="booking.js?v=3"></script>
-    <script src="page-formations.js?v=46"></script>
+    <script src="page-formations.js?v=47"></script>
 <script>
         // PWA : enregistrement du service worker (silencieux si non supporté)
         if ('serviceWorker' in navigator) {
