@@ -757,3 +757,10 @@ La version vit dans `package.json` et est exposée par `GET /api/sante` (`versio
   - `resoudreEventId` STRICT quand le CSV a une colonne date (même cellule vide) : correspondance **exacte** `formation_dates`/`start_date` (les 2 interprétations M/D et D/M) → **jamais** de repli « plus récent » ; repli par plage [start, +370 j] seulement sur les formations sans `formation_dates` et **uniquement si un seul candidat matche** (plage ambiguë → non résolu). Repli « plus récent » conservé seulement si le CSV n'a aucune colonne date.
   - **Nettoyage auto de la pollution** au ré-import : date fournie mais non résolue sur un titre connu → `event_id` vidé, inscription **détachée** de l'ancienne formation (`versNonResolus`, notifié ⚠️) ; sans aucune date, l'ancienne résolution est conservée (protection si sync KO).
 - Test m13 : **76/76** (date sans heure, cellule vide → null, plage ambiguë → null, plage unique → ok, exact prioritaire, détachement 91006 sans toucher l'autre inscription). Suite m0…m14 verte, lint 0 erreur. `page-formations.js?v=51`.
+
+## v1.6.21 — import CSV : les résas à date passée sont reconnues (events hors fenêtre) et auto-ignorées
+
+- La colonne « Date et heure de début » est toujours présente → la résolution reste STRICTE (v1.6.20).
+- **Nouveau** : chaque date du CSV est comparée à la date du jour. Non résolue + **date passée** = vieille réservation d'un événement sorti de la fenêtre Gimaweb → classée `passee` dans `nonResolus`, comptée à part (`nonResolusPassees`), et **auto-ignorée** (`ignored_passe`, notif ℹ️ info) : plus dans la file de revue. Non résolue + **date future** = vraie anomalie → reste dans la file (processed=0) pour revue humaine.
+- La modale 📥 distingue « ⚠️ non résolu(s) à revue » (dates futures) et « ℹ️ résa(s) passée(s) — events hors fenêtre » ; le statut final compte les deux séparément. `page-formations.js?v=52`.
+- Test m13 : **79/79** (date passée → passee + ignored_passe ; date future → reste en revue). Suite m0…m14 verte, lint 0 erreur.

@@ -348,9 +348,21 @@
                 ((res.nonResolus || []).length ? ' <span class="badge" style="background:#dc2626;color:#fff;">' + res.nonResolus.length + ' \u00e9v\u00e9nement(s) non r\u00e9solu(s)</span>' : '') +
                 '</div>';
             if (res.nonResolus && res.nonResolus.length) {
-                h += '<div class="form-hint" style="color:#b45309;">\u26a0\ufe0f non r\u00e9solus : ' +
-                    res.nonResolus.slice(0, 10).map(function (n) { return '\u00ab ' + csvRenv(n.evenement) + ' \u00bb' + (n.date ? ' (' + csvRenv(n.date) + ')' : ''); }).join(' \u00b7 ') +
-                    (res.nonResolus.length > 10 ? ' \u2026(+' + (res.nonResolus.length - 10) + ')' : '') + '</div>';
+                // v1.6.21 : on sépare les dates PASSÉES (vieilles résas, events hors fenêtre — info)
+                // des dates FUTURES sans formation (vraies anomalies à revue — warning)
+                var nrF = res.nonResolus.filter(function (n) { return !n.passee; });
+                var nrP = res.nonResolus.filter(function (n) { return n.passee; });
+                if (nrF.length) {
+                    h += '<div class="form-hint" style="color:#b45309;">\u26a0\ufe0f ' + nrF.length + ' non r\u00e9solu(s) \u00e0 revue : ' +
+                        nrF.slice(0, 10).map(function (n) { return '\u00ab ' + csvRenv(n.evenement) + ' \u00bb' + (n.date ? ' (' + csvRenv(n.date) + ')' : ''); }).join(' \u00b7 ') +
+                        (nrF.length > 10 ? ' \u2026(+' + (nrF.length - 10) + ')' : '') + '</div>';
+                }
+                if (nrP.length) {
+                    h += '<div class="form-hint">\u2139\ufe0f ' + nrP.length + ' r\u00e9sa(s) pass\u00e9e(s) (events hors fen\u00eatre Gimaweb' +
+                        (res.ignoresPassees ? ' — ignor\u00e9es auto' : '') + ') : ' +
+                        nrP.slice(0, 5).map(function (n) { return '\u00ab ' + csvRenv(n.evenement) + ' \u00bb' + (n.date ? ' (' + csvRenv(n.date) + ')' : ''); }).join(' \u00b7 ') +
+                        (nrP.length > 5 ? ' \u2026(+' + (nrP.length - 5) + ')' : '') + '</div>';
+                }
             }
             if (res.avertissements && res.avertissements.length) {
                 h += '<div class="form-hint">\u26a0\ufe0f avertissements : ' + res.avertissements.slice(0, 5).map(function (a) { return '#' + csvRenv(a.id) + ' ' + csvRenv(a.champ) + '=' + csvRenv(a.valeur); }).join(' \u00b7 ') + '</div>';
@@ -399,7 +411,7 @@
                     ((res.inscriptionsDeplacees || 0) ? ', ' + res.inscriptionsDeplacees + ' inscription(s) d\u00e9plac\u00e9e(s)' : '') +
                     ((res.inscriptionsReparees || 0) ? ', ' + res.inscriptionsReparees + ' inscription(s) restaur\u00e9e(s)' : '') +
                     ((res.versNonResolus || 0) ? ', \u26a0\ufe0f ' + res.versNonResolus + ' d\u00e9tach\u00e9e(s) (date sans formation)' : '') +
-                    ((res.nonResolus || []).length ? ', \u26a0\ufe0f ' + res.nonResolus.length + ' non r\u00e9solu(s)' : '') + '.';
+                    ((res.nonResolus || []).length ? ', \u26a0\ufe0f ' + res.nonResolus.filter(function (n) { return !n.passee; }).length + ' non r\u00e9solu(s) \u00e0 revue' + ((res.nonResolusPassees || 0) ? ' + ' + res.nonResolusPassees + ' pass\u00e9e(s)' : '') : '') + '.';
                 renderBookingsQueue();
                 csvHideReport();
             }).catch(function (err) {

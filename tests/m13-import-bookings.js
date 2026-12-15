@@ -271,6 +271,15 @@ try {
     verifie('ré-import 91006 avec date 15/06/27 (aucune formation) → non résolu + inscription DÉTACHÉE (versNonResolus=1)', rapNR.versNonResolus === 1 && db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91006').event_id === '' && !db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm4'), { vnr: rapNR.versNonResolus, nr: rapNR.nonResolus.length });
     verifie('l\'inscription de m1 sur f1 (91001) n\'est PAS touchée par le détachement de 91006', !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm1'));
 
+    // ---- 10. v1.6.21 : non résolu + date PASSÉE = vieille résa (event hors fenêtre) → classée + auto-ignorée ----
+    const CSV_P = [HEADER, ligneReg({ id: '92001', event: 'Transférer et classer vos photos !', debut: '10/10/2025 9:30', commande: '01/10/2025 8:00', nom: 'Vieux Cas', email: 'vieux@test.be', membre: '' })].join('\r\n');
+    const rapP = importerBookingsCsv(db, CSV_P, { appliquer: true, notifier });
+    const bP = db.prepare('SELECT processed, processed_action FROM bookings_remote WHERE id = ?').get('92001');
+    verifie('date passée 10/10/2025 non résolue → flag passee + nonResolusPassees=1', rapP.nonResolusPassees === 1 && rapP.nonResolus[0].passee === true && rapP.nonResolus[0].id === '92001', rapP.nonResolus);
+    verifie('... et auto-ignorée (ignored_passe, hors de la file de revue)', bP.processed === 1 && bP.processed_action === 'ignored_passe' && rapP.ignoresPassees === 1, { a: bP.processed_action, ig: rapP.ignoresPassees });
+    const b8 = db.prepare('SELECT processed FROM bookings_remote WHERE id = ?').get('90008');
+    verifie('date FUTURE non résolue (90008, 15/06/2027) → PAS passée, reste en file de revue (processed=0)', b8.processed === 0 && rapD.nonResolus.find((n) => n.id === '90008').passee === false, { p: b8.processed });
+
     console.log(`\n🏁 M13 : ${ok}/${tout} tests OK`);
 } catch (e) {
     console.log('❌ EXCEPTION', e);

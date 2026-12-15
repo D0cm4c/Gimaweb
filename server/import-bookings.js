@@ -191,6 +191,7 @@ export function parserExportMecBookings(texte) {
             dates_occ: datesPossibles(iDebut >= 0 ? r[iDebut] : ''),
             date_brute: iDebut >= 0 ? String(r[iDebut] ?? '').trim() : '', // v1.6.20 : cellule brute (même vide)
             colonneDate: iDebut >= 0, // v1.6.20 : le CSV a une colonne « Date et heure de début »
+            passee: (() => { const ds = datesPossibles(iDebut >= 0 ? r[iDebut] : ''); const today = new Date().toISOString().slice(0, 10); return ds.length > 0 && ds.every((d) => d < today); })(), // v1.6.21 : date passée = vieille résa (event hors fenêtre)
             member_no: mNo ? Number(mNo[1]) : null,
             member_no_brut: brutMembre && !mNo ? brutMembre : '',
             first_name: parts.shift() || '',
@@ -296,10 +297,10 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
         bookings.push({
             id: l.id, event_id: event_id || '', _resolu: Boolean(event_id), event_title: l.event_title, date_occ: l.date_occ, _dateBrute: l.date_brute || '',
             member_no: l.member_no, first_name: l.first_name, last_name: l.last_name,
-            email: l.email, booked_at: l.booked_at, status: l.status, details
+            email: l.email, booked_at: l.booked_at, status: l.status, details, passee: !!l.passee
         });
     }
-    const nonResolus = bookings.filter((b) => !b._resolu).map((b) => ({ id: b.id, evenement: b.event_title, date: b.date_occ }));
+    const nonResolus = bookings.filter((b) => !b._resolu).map((b) => ({ id: b.id, evenement: b.event_title, date: b.date_occ, passee: !!b.passee }));
     // v1.6.18 : snapshot des résa DÉJÀ en base (doublons de ce ré-import) AVANT upsert
     const anciens = new Map();
     const req = db.prepare('SELECT id, event_id, local_member_id, processed_action FROM bookings_remote WHERE id = ?');
@@ -323,7 +324,7 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
         nonResolus, avertissements, applique: appliquer
     };
     if (!appliquer) return rapport;
-    const { ajoutes, misAJour } = appliquerUpsert(db, bookings.map(({ _resolu, event_title, date_occ, _dateBrute, ...b }) => b));
+    const { ajoutes, misAJour } = appliquerUpsert(db, bookings.map(({ _resolu, event_title, date_occ, _dateBrute, passee, ...b }) => b));
     // v1.6.18 : doublons (résa déjà en base) → on met AUSSI à jour le membre et l'inscription :
     let champsRemplis = 0, champsMaj = 0, inscriptionsDeplacees = 0, inscriptionsReparees = 0, reprisIgnores = 0, versNonResolus = 0;
     for (const b of bookings) {
@@ -373,6 +374,16 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
             reprisIgnores++;
         }
     }
+    // v1.6.21 : non résolu + date PASSÉE = vieille résa d'un event hors fenêtre Gimaweb → on
+    // l'auto-ignore (info, pas un warning) pour ne pas encombrer la file de revue ; une date
+    // FUTURE sans formation reste dans la file (vraie anomalie à revue)
+    let ignoresPassees = 0;
+    for (const b of bookings) {
+        if (!b._resolu && b.passee) {
+            const r = db.prepare("UPDATE bookings_remote SET processed = 1, processed_action = 'ignored_passe', processed_at = ? WHERE id = ? AND processed = 0").run(new Date().toISOString(), String(b.id));
+            if (r.changes) { ignoresPassees++; notifier('non_resolu_passe', `\u2139\ufe0f R\u00e9sa ${b.id} (${b.event_title}, ${b.date_occ}) : date pass\u00e9e, event hors fen\u00eatre \u2192 ignor\u00e9e automatiquement.`, 'info', { booking: b.id }); }
+        }
+    }
     const auto = autoTraiterCertains(db, notifier, [...vus], { idsEcraser: existants });
     const retraits = appliquerMiroir(db, notifier);
     rapport.ajoutes = ajoutes;
@@ -383,6 +394,8 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
     rapport.inscriptionsDeplacees = inscriptionsDeplacees;
     rapport.inscriptionsReparees = inscriptionsReparees;
     rapport.versNonResolus = versNonResolus;
+    rapport.nonResolusPassees = nonResolus.filter((n) => n.passee).length;
+    rapport.ignoresPassees = ignoresPassees;
     rapport.reprisIgnores = reprisIgnores;
     rapport.desinscriptions = retraits.length;
     return rapport;
