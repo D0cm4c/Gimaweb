@@ -13,7 +13,8 @@ export const normaliserNom = (s) => (s || '').toLowerCase().normalize('NFD').rep
 // v1.6.18 : dates « 05/01/27 » ambiguës (M/D de l'export MEC « 1/20/27 » vs D/M Excel FR
 // « 05/01/2027 ») → les deux interprétations quand les deux sont valides.
 export function datesPossibles(v) {
-    const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s+(\d{1,2})[:hH](\d{2})/);
+    // v1.6.20 : l'heure est OPTIONNELLE (le vrai export a des dates seules « 05/01/2027 » aussi)
+    const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:\s+(\d{1,2})[:hH](\d{2}))?/);
     if (!m) return [];
     const a = Number(m[1]), b = Number(m[2]);
     let year = Number(m[3]); if (year < 100) year += 2000;

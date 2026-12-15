@@ -251,6 +251,26 @@ try {
     const rapRep2 = importerBookingsCsv(db, CSV_REG2, { appliquer: true, notifier });
     verifie('ré-import suivant : rien à réparer (déjà inscrit, inscriptionsReparees=0)', (rapRep2.inscriptionsReparees || 0) === 0, rapRep2.inscriptionsReparees);
 
+    // ---- 9. v1.6.20 : correspondance « Date et heure de début » STRICTE (plus de pile-up 29-pour-8) ----
+    db.prepare("INSERT INTO members (id, first_name, last_name, email, member_no, start_date) VALUES ('m4','Anna','Net','anna@test.be',888,'2023-01-01')").run();
+    // deux modules de même titre SANS formation_dates (sync sans clé MEC) : f6 fév, f7 mai
+    db.prepare("INSERT INTO formations (id, event_id, title, start_date) VALUES ('f6','12001','Atelier Réseaux','2027-02-01')").run();
+    db.prepare("INSERT INTO formations (id, event_id, title, start_date) VALUES ('f7','12002','Atelier Réseaux','2027-05-01')").run();
+    verifie('date seule sans heure « 05/01/2027 » → les 2 interprétations', JSON.stringify(datesPossibles('05/01/2027')) === JSON.stringify(['2027-05-01', '2027-01-05']), datesPossibles('05/01/2027'));
+    verifie('colonne date présente + cellule vide → null (strict, JAMAIS le plus récent)', resoudreEventId(db, { event_title: 'Je débute en informatique', colonneDate: true, date_brute: '', dates_occ: [] }) === null);
+    verifie('plage ambiguë (f6 ET f7 couvrent 15/06/2027) → null', resoudreEventId(db, { event_title: 'Atelier Réseaux', colonneDate: true, date_brute: '15/06/2027 9:30', dates_occ: datesPossibles('15/06/2027 9:30') }) === null);
+    verifie('plage unique (15/03/2027 couvert par f6 seul) → 12001', resoudreEventId(db, { event_title: 'Atelier Réseaux', colonneDate: true, date_brute: '15/03/2027 9:30', dates_occ: datesPossibles('15/03/2027 9:30') }) === '12001');
+    verifie('date exacte prioritaire sur la plage : 05/01/27 → 11170 (f2, fd2) même avec f6/f7 présents', resoudreEventId(db, { event_title: 'Je débute en informatique', colonneDate: true, date_brute: '05/01/27 9:30', dates_occ: datesPossibles('05/01/27 9:30') }) === '11170');
+
+    // pollution existante : 91006 rattachée à m4 sur f1, puis ré-import avec une date qui ne correspond à rien
+    const CSV_91006 = [HEADER, ligneReg({ id: '91006', event: 'Transférer et classer vos photos !', debut: '1/20/27 9:30', commande: '12/10/26 23:34', nom: 'Anna Net', email: 'anna@test.be', membre: 'ADW-888' })].join('\r\n');
+    importerBookingsCsv(db, CSV_91006, { appliquer: true, notifier });
+    verifie('91006 → 11285 et m4 inscrit à f1', db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91006').event_id === '11285' && !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm4'));
+    const CSV_91006B = [HEADER, ligneReg({ id: '91006', event: 'Transférer et classer vos photos !', debut: '15/06/27 9:30', commande: '12/10/26 23:34', nom: 'Anna Net', email: 'anna@test.be', membre: 'ADW-888' })].join('\r\n');
+    const rapNR = importerBookingsCsv(db, CSV_91006B, { appliquer: true, notifier });
+    verifie('ré-import 91006 avec date 15/06/27 (aucune formation) → non résolu + inscription DÉTACHÉE (versNonResolus=1)', rapNR.versNonResolus === 1 && db.prepare('SELECT event_id FROM bookings_remote WHERE id = ?').get('91006').event_id === '' && !db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm4'), { vnr: rapNR.versNonResolus, nr: rapNR.nonResolus.length });
+    verifie('l\'inscription de m1 sur f1 (91001) n\'est PAS touchée par le détachement de 91006', !!db.prepare('SELECT id FROM formations_members WHERE formation_id = ? AND member_id = ?').get('f1', 'm1'));
+
     console.log(`\n🏁 M13 : ${ok}/${tout} tests OK`);
 } catch (e) {
     console.log('❌ EXCEPTION', e);

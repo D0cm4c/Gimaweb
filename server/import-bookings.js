@@ -80,7 +80,8 @@ const GARDE_MEMBER_NO = /^\s*(?:adw[\s-]*)?(\d{3,})\s*$/i; // identique à booki
 
 // Date US « M/D/YY H:MM » (ex. « 1/20/27 9:29 » = 20 janv. 2027 — MEC exporte en M/D/Y)
 function parseDateUs(v) {
-    const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s+(\d{1,2})[:hH](\d{2})/);
+    // v1.6.20 : heure optionnelle (« 05/01/2027 » seul doit parser aussi)
+    const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:\s+(\d{1,2})[:hH](\d{2}))?/);
     if (!m) return null;
     let [, mo, jo, an, h, mi] = m;
     let month = Number(mo), day = Number(jo);
@@ -88,7 +89,7 @@ function parseDateUs(v) {
     if (month < 1 || month > 12 || day < 1 || day > 31) return null;
     let year = Number(an); if (year < 100) year += 2000;
     const p2 = (n) => String(n).padStart(2, '0');
-    return { date: `${year}-${p2(month)}-${p2(day)}`, time: `${p2(Number(h))}:${mi}` };
+    return { date: `${year}-${p2(month)}-${p2(day)}`, time: h ? `${p2(Number(h))}:${mi}` : '00:00' };
 }
 
 const mapStatutCsv = (s) => {
@@ -188,6 +189,8 @@ export function parserExportMecBookings(texte) {
             event_id_direct: /^\d+$/.test(evIdRaw) ? evIdRaw : '',
             date_occ: debut ? debut.date : '',
             dates_occ: datesPossibles(iDebut >= 0 ? r[iDebut] : ''),
+            date_brute: iDebut >= 0 ? String(r[iDebut] ?? '').trim() : '', // v1.6.20 : cellule brute (même vide)
+            colonneDate: iDebut >= 0, // v1.6.20 : le CSV a une colonne « Date et heure de début »
             member_no: mNo ? Number(mNo[1]) : null,
             member_no_brut: brutMembre && !mNo ? brutMembre : '',
             first_name: parts.shift() || '',
@@ -219,20 +222,26 @@ export function parserExportMecBookings(texte) {
 // JAMAIS de repli sur la plus récente (sinon toutes les résa du titre s'empilent sur la
 // mauvaise formation : 29 résas vues pour 8 réelles). Repli « plus récente » seulement quand
 // le CSV n'a aucune date.
-export function resoudreEventId(db, { event_title, date_occ, dates_occ }) {
+export function resoudreEventId(db, { event_title, date_occ, dates_occ, date_brute, colonneDate }) {
     const cible = normaliserTitre(event_title || '');
     if (!cible) return null;
     const cands = db.prepare('SELECT id, event_id, title, start_date FROM formations').all()
         .filter((f) => normaliserTitre(f.title) === cible);
     if (!cands.length) return null;
     const dates = (Array.isArray(dates_occ) && dates_occ.length ? dates_occ : (date_occ ? [date_occ] : [])).filter(Boolean);
-    if (!dates.length) {
+    // v1.6.20 : STRICT quand le CSV a une colonne « Date et heure de début » (même si la cellule
+    // est vide) → plus JAMAIS de repli « formation la plus récente » (sinon toutes les résas du
+    // titre s'empilent sur le dernier module : 29 vus pour 8 réels). Repli « plus récent » seulement
+    // quand le CSV n'a AUCUNE colonne date (export dégradé).
+    const strict = colonneDate === true || Boolean(date_brute) || dates.length > 0;
+    if (!strict) {
         cands.sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
         return String(cands[0].event_id);
     }
-    // 1) correspondance exacte : formation_dates ou start_date
+    if (!dates.length) return null; // colonne date là mais cellule vide/illisible → non résolu
     const ph = cands.map(() => '?').join(', ');
     const drows = db.prepare(`SELECT formation_id, date FROM formation_dates WHERE formation_id IN (${ph})`).all(...cands.map((c) => c.id));
+    // 1) correspondance EXACTE : formation_dates ou start_date, chaque interprétation de la date
     let exact = [];
     for (const d of dates) {
         for (const c of cands) {
@@ -244,8 +253,9 @@ export function resoudreEventId(db, { event_title, date_occ, dates_occ }) {
         exact.sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
         return String(exact[0].event_id);
     }
-    // 2) repli par plage UNIQUEMENT pour les formations SANS formation_dates
-    //    (sync sans clé MEC : seule start_date est connue) : date dans [start_date, +370 j]
+    // 2) repli par plage [start_date, +370 j] UNIQUEMENT sur les formations SANS formation_dates
+    //    (sync sans clé MEC : seule start_date connue) — et UNIQUEMENT si UN SEUL candidat matche
+    //    (plage ambiguë entre plusieurs modules de même titre → non résolu, jamais le « plus récent »)
     let plage = [];
     for (const d of dates) {
         const dd = new Date(d + 'T00:00:00Z');
@@ -259,11 +269,8 @@ export function resoudreEventId(db, { event_title, date_occ, dates_occ }) {
         }
     }
     plage = [...new Map(plage.map((c) => [c.event_id, c])).values()];
-    if (plage.length) {
-        plage.sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
-        return String(plage[0].event_id);
-    }
-    // 3) date fournie mais aucune formation du titre ne la contient → non résolu
+    if (plage.length === 1) return String(plage[0].event_id);
+    // 3) date fournie mais aucune formation du titre ne la contient (ou plage ambiguë) → non résolu
     return null;
 }
 
@@ -287,7 +294,7 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
             ...(regVide ? {} : { reg: Object.fromEntries(Object.entries(l.reg).filter(([, v]) => v)) })
         });
         bookings.push({
-            id: l.id, event_id: event_id || '', _resolu: Boolean(event_id), event_title: l.event_title, date_occ: l.date_occ,
+            id: l.id, event_id: event_id || '', _resolu: Boolean(event_id), event_title: l.event_title, date_occ: l.date_occ, _dateBrute: l.date_brute || '',
             member_no: l.member_no, first_name: l.first_name, last_name: l.last_name,
             email: l.email, booked_at: l.booked_at, status: l.status, details
         });
@@ -300,8 +307,12 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
         const old = req.get(String(b.id));
         if (old) {
             anciens.set(String(b.id), old);
-            // un re-import non résolu ne doit JAMAIS effacer un event_id déjà résolu
-            if (!b.event_id && old.event_id) b.event_id = old.event_id;
+            if (!b.event_id && old.event_id) {
+                // v1.6.20 : date fournie mais non résolue (titre connu) → event_id vidé (non résolu,
+                // l'inscription sera détachée après upsert) ; PAS de date du tout → on garde
+                // l'ancienne résolution (protection si les formations ne sont pas sync)
+                b.event_id = b._dateBrute ? '' : old.event_id;
+            }
         }
     }
     const existants = new Set(anciens.keys());
@@ -312,12 +323,22 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
         nonResolus, avertissements, applique: appliquer
     };
     if (!appliquer) return rapport;
-    const { ajoutes, misAJour } = appliquerUpsert(db, bookings.map(({ _resolu, event_title, date_occ, ...b }) => b));
+    const { ajoutes, misAJour } = appliquerUpsert(db, bookings.map(({ _resolu, event_title, date_occ, _dateBrute, ...b }) => b));
     // v1.6.18 : doublons (résa déjà en base) → on met AUSSI à jour le membre et l'inscription :
-    let champsRemplis = 0, champsMaj = 0, inscriptionsDeplacees = 0, inscriptionsReparees = 0, reprisIgnores = 0;
+    let champsRemplis = 0, champsMaj = 0, inscriptionsDeplacees = 0, inscriptionsReparees = 0, reprisIgnores = 0, versNonResolus = 0;
     for (const b of bookings) {
         const old = anciens.get(String(b.id));
         if (!old) continue;
+        // v1.6.20 : date fournie mais non résolue au ré-import → on DÉTACHE l'inscription de
+        // l'ancienne formation (nettoyage de la pollution « 29 pour 8 ») et on passe non résolu
+        if (old.local_member_id && old.event_id && !String(b.event_id || '')) {
+            const oldF = db.prepare('SELECT id, title FROM formations WHERE event_id = ?').get(old.event_id);
+            if (oldF) {
+                db.prepare('DELETE FROM formations_members WHERE formation_id = ? AND member_id = ?').run(oldF.id, old.local_member_id);
+                versNonResolus++;
+                notifier('non_resolu', `⚠️ Résa ${b.id} (${b.event_title}, ${b.date_occ || 'date illisible'}) : aucune formation du titre ne correspond → inscription retirée de « ${oldF.title} », résa en attente de revue.`, 'warning', { booking: b.id, member: old.local_member_id });
+            }
+        }
         if (old.local_member_id) {
             // l'event_id résolu a changé (meilleure résolution par date) → on DÉPLACE l'inscription
             if (old.event_id && String(b.event_id || '') && old.event_id !== String(b.event_id)) {
@@ -361,6 +382,7 @@ export function importerBookingsCsv(db, texte, { appliquer = false, notifier = (
     rapport.champsMembresMaj = champsMaj + auto.reduce((n, r) => n + (r.champsMisAJour || 0), 0);
     rapport.inscriptionsDeplacees = inscriptionsDeplacees;
     rapport.inscriptionsReparees = inscriptionsReparees;
+    rapport.versNonResolus = versNonResolus;
     rapport.reprisIgnores = reprisIgnores;
     rapport.desinscriptions = retraits.length;
     return rapport;
