@@ -207,7 +207,7 @@
         // v1.6.9 : pull de prod — le SERVEUR tire les inscriptions du site (X-ADW-Secret, server-to-server)
         syncPullBookings: function () { return POST('/api/bookings/sync-pull'); },
         // v1.6.14 : import manuel d'un export CSV MEC « Bookings » (idempotent : ID = clé naturelle)
-        importBookingsCsv: function (csv) { return POST('/api/bookings/import-csv', { csv: csv }); },
+        importBookingsCsv: function (csv, essai) { return POST('/api/bookings/import-csv' + (essai ? '?essai=1' : ''), { csv: csv }); },
 
         // ---- Calendrier Nextcloud (CalDAV, lecture seule, multi-calendriers) ----
         getCalendrierConfig: function () { return GET('/api/calendrier/config'); },

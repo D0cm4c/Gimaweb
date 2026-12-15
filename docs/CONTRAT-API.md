@@ -122,6 +122,15 @@ Body : JSON `{ "csv": "..." }` (ou `text/csv` brut, limite 8 Mo) ; `?essai=1` ou
 - Réponse : `{ lus, lignesUtiles, ajoutes, maj, doublonsFichier, nonResolus[], avertissements[], autoLies, desinscriptions, applique }`.
 - CLI équivalent (SSH) : `node tools/import-bookings-csv.js <db> <export.csv> [--apply]` (dry-run par défaut).
 
+### v1.6.18 — champs du formulaire + doublons
+
+- Colonne `bookings_remote.details` (JSON) : `{ evenement, date_occ, dates_occ, reg? }` — `reg` = champs perso du formulaire MEC lus dans l'export (naissance, adresse, cp, tel, genre, statut ; placeholders `-`/`---` ignorés). Upsert en `COALESCE` : un pull ultérieur ne les efface pas.
+- Au rattachement (auto n°/email ou validation manuelle `linked`/`created`) : champs **vides** du membre remplis depuis `reg` (âge depuis la naissance, adresse, CP, tél, genre, statut normalisé).
+- **Doublon** (ID déjà en base au ré-import) : infos du membre rattaché **mises à jour** (`ecraser`), inscription **déplacée** si l'event_id re-résolu diffère (`inscriptionsDeplacees`), résa « ignorée » de nouveau résolue remise dans la file (`reprisIgnores`). Un ré-import non résolu n'efface jamais un event_id déjà résolu.
+- Rapport enrichi : `champsMembresRemplis`, `champsMembresMaj`, `inscriptionsDeplacees`, `reprisIgnores`, `separateur`, `colonnes`.
+- Frontend : la modale 📥 fait un **dry-run** à la sélection du fichier, affiche le rapport, et n'écrit qu'après **confirmation** (bouton ✅ + `confirm()`).
+
+
 ## Lecture des formations non bloquante — v1.6.15
 
 `GET /api/formations` répond **depuis la base** sans attendre le site. Si les données sont périmées (> 15 min), une synchro est lancée en **arrière-plan** et le header `X-Sync-En-Cours: 1` est posé sur cette réponse (une seule synchro à la fois, partagée avec `POST /api/formations/sync`). Le bouton 🔄 (`POST /api/formations/sync`) reste synchrone : il attend la fin de la synchro et renvoie le bilan `{total, ajoutees, misesAJour, retirees}` (502 si le site est injoignable).
